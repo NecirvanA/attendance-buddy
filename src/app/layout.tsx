@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className="h-full antialiased dark">
       <body className="min-h-full bg-[#09080f] text-zinc-100 font-sans selection:bg-violet-500/30">
         {children}
+        <Analytics />
       </body>
     </html>
   );

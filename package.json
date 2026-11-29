@@ -10,6 +10,7 @@
     "test": "node --import ./tests/alias-loader.mjs --test tests/attendance.test.ts"
   },
   "dependencies": {
+    "@vercel/analytics": "^2.0.1",
     "ical.js": "^2.2.1",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
