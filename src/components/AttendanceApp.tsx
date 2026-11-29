@@ -19,7 +19,10 @@ import {
   evaluateWarwickCampusLocation,
 } from "@/lib/campus-geofence";
 import { generateDemoWarwickTimetable, parseWarwickIcs } from "@/lib/ics-parser";
-import { computeOverallAndModuleStats } from "@/lib/stats";
+import {
+  computeOverallAndModuleStats,
+  isUntrackedSession,
+} from "@/lib/stats";
 import {
   createDefaultAppState,
   generateMemberId,
@@ -129,9 +132,24 @@ export function AttendanceApp() {
         state.sessions,
         state.records,
         state.settings.targetPct,
-        nowMs
+        nowMs,
+        state.trackingStartMs
       ),
-    [state.sessions, state.records, state.settings.targetPct, nowMs]
+    [
+      state.sessions,
+      state.records,
+      state.settings.targetPct,
+      nowMs,
+      state.trackingStartMs,
+    ]
+  );
+
+  const trackedSessions = useMemo(
+    () =>
+      state.sessions.filter(
+        (s) => !isUntrackedSession(s, state.records, state.trackingStartMs)
+      ),
+    [state.sessions, state.records, state.trackingStartMs]
   );
 
   const termInfo = useMemo(
@@ -602,6 +620,7 @@ export function AttendanceApp() {
             sessions={state.sessions}
             records={state.records}
             nowMs={nowMs}
+            trackingStartMs={state.trackingStartMs}
             geoPhase={geoPhase}
             geoMessage={geoMessage}
             lastPing={lastPing}
@@ -620,6 +639,7 @@ export function AttendanceApp() {
             sessions={state.sessions}
             records={state.records}
             nowMs={nowMs}
+            trackingStartMs={state.trackingStartMs}
             onSetStatus={handleSetStatus}
           />
         ) : activeTab === "leaderboard" ? (
@@ -627,7 +647,7 @@ export function AttendanceApp() {
             settings={state.settings}
             overall={stats.overall}
             modules={stats.modules}
-            sessions={state.sessions}
+            sessions={trackedSessions}
             records={state.records}
             nowMs={nowMs}
             entries={leaderboardEntries}

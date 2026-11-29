@@ -21,6 +21,7 @@ interface TodayViewProps {
   sessions: LectureSession[];
   records: Record<string, AttendanceRecord>;
   nowMs: number;
+  trackingStartMs: number;
   geoPhase: GeoCheckPhase;
   geoMessage: string | null;
   lastPing: CampusPing | null;
@@ -39,6 +40,7 @@ export function TodayView({
   sessions,
   records,
   nowMs,
+  trackingStartMs,
   geoPhase,
   geoMessage,
   lastPing,
@@ -170,6 +172,7 @@ export function TodayView({
                     session={session}
                     record={records[session.id]}
                     nowMs={nowMs}
+                    trackingStartMs={trackingStartMs}
                     onSetStatus={onSetStatus}
                   />
                 ))}
@@ -194,6 +197,7 @@ export function TodayView({
                       session={session}
                       record={records[session.id]}
                       nowMs={nowMs}
+                      trackingStartMs={trackingStartMs}
                       onSetStatus={onSetStatus}
                     />
                   </div>

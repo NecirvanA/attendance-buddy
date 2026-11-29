@@ -23,6 +23,16 @@ export function getEffectiveSessionStatus(
   return "pending";
 }
 
+// Lectures that began before the user first opened the app are ignored unless
+// the user explicitly marked them, so attendance starts from a clean slate.
+export function isUntrackedSession(
+  session: LectureSession,
+  records: Record<string, AttendanceRecord>,
+  trackingStartMs: number
+): boolean {
+  return !records[session.id] && session.startMs < trackingStartMs;
+}
+
 export function isSessionEligible(
   session: LectureSession,
   records: Record<string, AttendanceRecord>,
@@ -86,7 +96,8 @@ export function computeOverallAndModuleStats(
   sessions: LectureSession[],
   records: Record<string, AttendanceRecord>,
   targetPct: number = 80,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  trackingStartMs: number = 0
 ): { overall: OverallStats; modules: ModuleStats[] } {
   let attendedCount = 0;
   let caughtUpCount = 0;
@@ -111,6 +122,7 @@ export function computeOverallAndModuleStats(
   const eligibleTimeline: Array<{ startMs: number; status: AttendanceStatus }> = [];
 
   for (const session of sessions) {
+    if (isUntrackedSession(session, records, trackingStartMs)) continue;
     const status = getEffectiveSessionStatus(session, records, nowMs);
     const eligible = isSessionEligible(session, records, nowMs);
 

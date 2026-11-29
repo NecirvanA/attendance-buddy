@@ -12,6 +12,8 @@ export interface StoredAppState {
   records: Record<string, AttendanceRecord>;
   pings: CampusPing[];
   settings: UserSettings;
+  /** When the user first opened the app; earlier lectures don't count. */
+  trackingStartMs: number;
   lastIcsFileName?: string;
   lastIcsUploadedAtMs?: number;
 }
@@ -44,6 +46,7 @@ export function createDefaultAppState(memberId: string = ""): StoredAppState {
     records: {},
     pings: [],
     settings: createDefaultSettings(memberId),
+    trackingStartMs: Date.now(),
   };
 }
 
@@ -74,6 +77,10 @@ export function loadAppState(): StoredAppState {
         memberId: parsed.settings?.memberId || defaults.memberId,
         groupCode: parsed.settings?.groupCode || defaults.groupCode,
       },
+      trackingStartMs:
+        typeof parsed.trackingStartMs === "number"
+          ? parsed.trackingStartMs
+          : Date.now(),
       lastIcsFileName: parsed.lastIcsFileName,
       lastIcsUploadedAtMs: parsed.lastIcsUploadedAtMs,
     };

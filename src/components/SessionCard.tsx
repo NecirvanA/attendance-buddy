@@ -22,8 +22,14 @@ interface SessionCardProps {
   session: LectureSession;
   record?: AttendanceRecord;
   nowMs: number;
+  trackingStartMs?: number;
   onSetStatus: (sessionId: string, status: AttendanceStatus) => void;
 }
+
+const UNTRACKED_BADGE = {
+  label: "Not tracked",
+  className: "border-white/10 bg-transparent text-zinc-500",
+};
 
 const STATUS_BADGE: Record<
   AttendanceStatus,
@@ -55,8 +61,10 @@ export function SessionCard({
   session,
   record,
   nowMs,
+  trackingStartMs = 0,
   onSetStatus,
 }: SessionCardProps) {
+  const isUntracked = !record && session.startMs < trackingStartMs;
   const effectiveStatus = getEffectiveSessionStatus(
     session,
     record ? { [session.id]: record } : {},
@@ -65,7 +73,7 @@ export function SessionCard({
   const inTwoHourWindow = isWithinTwoHoursBeforeLecture(nowMs, session.startMs);
   const minsUntilStart = Math.ceil((session.startMs - nowMs) / 60000);
   const isOngoing = nowMs >= session.startMs && nowMs < session.endMs;
-  const badge = STATUS_BADGE[effectiveStatus];
+  const badge = isUntracked ? UNTRACKED_BADGE : STATUS_BADGE[effectiveStatus];
 
   const handleTapStatus = (target: AttendanceStatus) => {
     // Tapping active manual status resets back to pending (auto)

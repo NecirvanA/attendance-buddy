@@ -19,6 +19,7 @@ interface TimetableViewProps {
   sessions: LectureSession[];
   records: Record<string, AttendanceRecord>;
   nowMs: number;
+  trackingStartMs: number;
   onSetStatus: (sessionId: string, status: AttendanceStatus) => void;
 }
 
@@ -26,6 +27,7 @@ export function TimetableView({
   sessions,
   records,
   nowMs,
+  trackingStartMs,
   onSetStatus,
 }: TimetableViewProps) {
   const [weekOffset, setWeekOffset] = useState(0);
@@ -183,6 +185,7 @@ export function TimetableView({
                     session={session}
                     record={records[session.id]}
                     nowMs={nowMs}
+                    trackingStartMs={trackingStartMs}
                     onSetStatus={onSetStatus}
                   />
                 ))}

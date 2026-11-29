@@ -299,6 +299,50 @@ describe("Stats & Leaderboard Ranking", () => {
     assert.equal(overall.currentStreak, 5);
     assert.equal(overall.safeSkipsLeft, 1); // 5 / 6 = 83.3% >= 80%
   });
+
+  it("ignores unmarked lectures from before the user started tracking", () => {
+    const now = new Date("2026-11-30T18:00:00Z").getTime();
+    const makeSession = (id: string, startMs: number) => ({
+      id,
+      uid: id,
+      summary: `CS118 ${id}`,
+      moduleCode: "CS118",
+      moduleName: "Programming",
+      sessionType: "Lecture" as const,
+      location: "OC1.05",
+      description: "",
+      startIso: new Date(startMs).toISOString(),
+      endIso: new Date(startMs + 3_600_000).toISOString(),
+      startMs,
+      endMs: startMs + 3_600_000,
+    });
+    const trackingStartMs = now - 10 * 3_600_000;
+    const sessions = [
+      makeSession("old-unmarked", now - 48 * 3_600_000),
+      makeSession("old-marked", now - 30 * 3_600_000),
+      makeSession("new-missed", now - 5 * 3_600_000),
+      makeSession("new-attended", now - 3 * 3_600_000),
+    ];
+    const records: Record<string, AttendanceRecord> = {
+      "old-marked": { sessionId: "old-marked", status: "attended", updatedAtMs: now },
+      "new-attended": { sessionId: "new-attended", status: "attended", updatedAtMs: now },
+    };
+
+    const { overall } = computeOverallAndModuleStats(
+      sessions,
+      records,
+      80,
+      now,
+      trackingStartMs
+    );
+    assert.equal(overall.totalEligible, 3);
+    assert.equal(overall.missedCount, 1);
+    assert.equal(overall.attendedCount, 2);
+
+    const fresh = computeOverallAndModuleStats(sessions, {}, 80, now, now);
+    assert.equal(fresh.overall.totalEligible, 0);
+    assert.equal(fresh.overall.attendancePct, null);
+  });
 });
 
 describe("SQLite Leaderboard Persistence", async () => {
