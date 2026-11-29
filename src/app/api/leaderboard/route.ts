@@ -13,11 +13,24 @@ function parseSort(raw: string | null): LeaderboardSort {
   return raw === "highest_pct" ? "highest_pct" : "most_attended";
 }
 
+async function removeLegacyBetaNecirvan(
+  email: string,
+  memberId: string
+): Promise<void> {
+  if (email.trim().toLowerCase() !== "necirvansky@gmail.com") return;
+  await removeOtherSquadMembersWithDisplayName("BETA", "Necirvan", memberId);
+}
+
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;
     const groupCode = sanitizeGroupCode(searchParams.get("groupCode"));
     const sort = parseSort(searchParams.get("sort"));
+    const token = request.cookies.get(SESSION_COOKIE)?.value;
+    const user = await getCurrentUser(token);
+    if (user) {
+      await removeLegacyBetaNecirvan(user.email, user.memberId);
+    }
     const entries = await listSquadLeaderboard(groupCode, sort);
     return NextResponse.json({ groupCode, sort, entries });
   } catch (err) {
@@ -77,6 +90,7 @@ export async function POST(request: NextRequest) {
       user.username,
       user.memberId
     );
+    await removeLegacyBetaNecirvan(user.email, user.memberId);
     const entries = await listSquadLeaderboard(groupCode, sort);
     return NextResponse.json({ saved, groupCode, sort, entries });
   } catch (err) {
