@@ -18,7 +18,14 @@ import {
   computeOverallAndModuleStats,
   sortLeaderboardEntries,
 } from "@/lib/stats";
-import { migrateRecordsToV2 } from "@/lib/storage";
+import { createDefaultAppState, migrateRecordsToV2 } from "@/lib/storage";
+import {
+  createVerificationCode,
+  getAccountState,
+  normalizeEmail,
+  saveAccountState,
+  verifyEmailCode,
+} from "@/lib/auth-db";
 
 describe("v1 -> v2 storage migration", () => {
   it("drops unverified manual attended marks and keeps everything else", () => {
@@ -36,6 +43,59 @@ describe("v1 -> v2 storage migration", () => {
 
     const migrated = migrateRecordsToV2(records);
     assert.deepEqual(Object.keys(migrated).sort(), ["echo", "missed", "verified"]);
+  });
+
+  describe("Email verification accounts", () => {
+    it("creates a fresh account and persists state after a valid code", async () => {
+      const previousEnv = {
+        databasePath: process.env.DATABASE_PATH,
+        authCodeSecret: process.env.AUTH_CODE_SECRET,
+        upstashUrl: process.env.UPSTASH_REDIS_REST_URL,
+        upstashToken: process.env.UPSTASH_REDIS_REST_TOKEN,
+        kvUrl: process.env.KV_REST_API_URL,
+        kvToken: process.env.KV_REST_API_TOKEN,
+        vercel: process.env.VERCEL,
+      };
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wabuddy-auth-"));
+      process.env.DATABASE_PATH = path.join(tempDir, "local.db");
+      process.env.AUTH_CODE_SECRET = "test-secret-with-more-than-thirty-two-characters";
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      delete process.env.KV_REST_API_URL;
+      delete process.env.KV_REST_API_TOKEN;
+      delete process.env.VERCEL;
+
+      try {
+        assert.equal(normalizeEmail("  STUDENT@EXAMPLE.COM "), "student@example.com");
+        const challenge = await createVerificationCode("Student@Example.com");
+        assert.ok(challenge);
+        assert.equal(await verifyEmailCode(challenge.email, "000000"), null);
+
+        const result = await verifyEmailCode(challenge.email, challenge.code);
+        assert.ok(result);
+        assert.equal(result.user.email, "student@example.com");
+        assert.notEqual(result.user.memberId, "");
+        assert.equal(await verifyEmailCode(challenge.email, challenge.code), null);
+
+        const state = createDefaultAppState(result.user.memberId, 1234);
+        await saveAccountState(result.user.userId, state);
+        assert.deepEqual(await getAccountState(result.user.userId), state);
+      } finally {
+        for (const [key, value] of [
+          ["DATABASE_PATH", previousEnv.databasePath],
+          ["AUTH_CODE_SECRET", previousEnv.authCodeSecret],
+          ["UPSTASH_REDIS_REST_URL", previousEnv.upstashUrl],
+          ["UPSTASH_REDIS_REST_TOKEN", previousEnv.upstashToken],
+          ["KV_REST_API_URL", previousEnv.kvUrl],
+          ["KV_REST_API_TOKEN", previousEnv.kvToken],
+          ["VERCEL", previousEnv.vercel],
+        ] as const) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
+    });
   });
 });
 import { getWarwickTermInfo } from "@/lib/warwick-calendar";

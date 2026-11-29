@@ -5,6 +5,7 @@ import {
   Download,
   FileUp,
   MapPin,
+  LogOut,
   Shield,
   Sparkles,
   Trash2,
@@ -24,8 +25,12 @@ interface SettingsViewProps {
   lastIcsUploadedAtMs?: number;
   pings: CampusPing[];
   icsError: string | null;
+  accountEmail: string;
+  isImportingCalendar: boolean;
   onUpdateSettings: (partial: Partial<UserSettings>) => void;
   onUploadIcsFile: (file: File) => void;
+  onImportIcsUrl: (url: string) => void;
+  onSignOut: () => void;
   onLoadDemo: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
@@ -39,8 +44,12 @@ export function SettingsView({
   lastIcsUploadedAtMs,
   pings,
   icsError,
+  accountEmail,
+  isImportingCalendar,
   onUpdateSettings,
   onUploadIcsFile,
+  onImportIcsUrl,
+  onSignOut,
   onLoadDemo,
   onExportBackup,
   onImportBackup,
@@ -49,11 +58,27 @@ export function SettingsView({
   const icsInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [calendarUrl, setCalendarUrl] = useState("");
 
   const recentPings = [...pings].reverse().slice(0, 6);
 
   return (
     <div className="space-y-4">
+      <section className="flex items-center justify-between gap-3 rounded-3xl border border-white/10 bg-[#13121b] p-4">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-white">Account</h2>
+          <p className="mt-0.5 truncate text-xs text-zinc-400">{accountEmail}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-zinc-200 hover:bg-white/10"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Sign out
+        </button>
+      </section>
+
       {/* Tabula ICS Section */}
       <section className="rounded-3xl border border-white/10 bg-[#13121b] p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
@@ -78,7 +103,7 @@ export function SettingsView({
         <ol className="space-y-1 rounded-2xl border border-white/8 bg-black/25 p-3 text-xs text-zinc-300">
           <li>1. Log in to <span className="font-mono text-violet-300">tabula.warwick.ac.uk</span></li>
           <li>2. Go to <strong>Timetable</strong> → <strong>Export as iCal</strong></li>
-          <li>3. Download the <code className="text-violet-300">.ics</code> file and upload it below (re-uploading preserves your attendance history!)</li>
+          <li>3. Copy the iCal subscription link and paste it below. The link is fetched once and not stored; re-importing preserves attendance history.</li>
         </ol>
 
         {icsError && (
@@ -98,6 +123,31 @@ export function SettingsView({
             e.target.value = "";
           }}
         />
+
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onImportIcsUrl(calendarUrl);
+          }}
+        >
+          <input
+            type="url"
+            required
+            value={calendarUrl}
+            onChange={(event) => setCalendarUrl(event.target.value)}
+            placeholder="https://tabula.warwick.ac.uk/..."
+            aria-label="Tabula iCal URL"
+            className="min-h-[44px] w-full rounded-2xl border border-white/10 bg-black/30 px-4 text-xs text-white outline-none placeholder:text-zinc-600 focus:border-violet-400"
+          />
+          <button
+            type="submit"
+            disabled={isImportingCalendar}
+            className="flex min-h-[44px] w-full items-center justify-center rounded-2xl bg-violet-600 px-4 text-xs font-semibold text-white transition active:scale-[0.98] hover:bg-violet-500 disabled:opacity-60"
+          >
+            {isImportingCalendar ? "Importing calendar..." : "Import from iCal link"}
+          </button>
+        </form>
 
         <div className="flex flex-col gap-2 sm:flex-row">
           <button

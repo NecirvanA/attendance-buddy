@@ -21,6 +21,15 @@ export interface StoredAppState {
 const STORAGE_KEY = "warwick_attendance_buddy_v1";
 const CURRENT_VERSION = 2;
 
+export function clearLegacyAppState(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // The old local-only cache is not used by signed-in accounts.
+  }
+}
+
 // v1 allowed marking "attended" manually; v2 only accepts campus-verified
 // check-ins, so unverified "attended" marks from v1 are dropped.
 export function migrateRecordsToV2(

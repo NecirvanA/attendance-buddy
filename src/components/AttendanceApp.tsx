@@ -11,6 +11,7 @@ import {
 import type { GeoCheckPhase } from "@/components/CampusCheckInCard";
 import { LeaderboardView } from "@/components/LeaderboardView";
 import { SettingsView } from "@/components/SettingsView";
+import { AccountGate } from "@/components/AccountGate";
 import { TimetableView } from "@/components/TimetableView";
 import { TodayView } from "@/components/TodayView";
 import {
@@ -26,8 +27,7 @@ import {
 import {
   createDefaultAppState,
   generateMemberId,
-  loadAppState,
-  saveAppState,
+  clearLegacyAppState,
   type StoredAppState,
 } from "@/lib/storage";
 import { getWarwickTermInfo } from "@/lib/warwick-calendar";
@@ -39,6 +39,7 @@ import type {
   OverallStats,
   UserSettings,
 } from "@/types/attendance";
+import type { UserAccount } from "@/lib/auth-db";
 
 type TabId = "today" | "timetable" | "leaderboard" | "settings";
 
@@ -52,6 +53,8 @@ function sanitizeCodeClient(raw: string): string {
 }
 
 export function AttendanceApp() {
+  const [account, setAccount] = useState<UserAccount | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [state, setState] = useState<StoredAppState>(() =>
     createDefaultAppState()
@@ -63,6 +66,9 @@ export function AttendanceApp() {
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
   const [lastVerifiedCount, setLastVerifiedCount] = useState(0);
   const [icsError, setIcsError] = useState<string | null>(null);
+  const [isImportingCalendar, setIsImportingCalendar] = useState(false);
+  const [accountSyncError, setAccountSyncError] = useState<string | null>(null);
+  const [bootError, setBootError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const [sortBy, setSortBy] = useState<LeaderboardSort>("most_attended");
@@ -81,15 +87,41 @@ export function AttendanceApp() {
     }, 3200);
   }, []);
 
-  // Load persisted state + URL ?join= / ?checkin= params on mount
+  // Start each account with server-owned state; discard the old anonymous cache.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const loaded = loadAppState();
-      let updated = loaded;
+    let cancelled = false;
+    clearLegacyAppState();
 
-      if (typeof window !== "undefined") {
+    async function initializeAccount() {
+      try {
+        const sessionResponse = await fetch("/api/auth/session", {
+          cache: "no-store",
+        });
+        if (sessionResponse.status === 401) {
+          if (!cancelled) setAuthReady(true);
+          return;
+        }
+        if (!sessionResponse.ok) {
+          throw new Error("Could not check your account.");
+        }
+        const sessionData = (await sessionResponse.json()) as {
+          user: UserAccount;
+        };
+        const accountResponse = await fetch("/api/account", {
+          cache: "no-store",
+        });
+        if (!accountResponse.ok) {
+          throw new Error("Could not load your account data.");
+        }
+        const accountData = (await accountResponse.json()) as {
+          state: StoredAppState;
+        };
+        if (cancelled) return;
+
+        const loaded = accountData.state;
         const params = new URLSearchParams(window.location.search);
         const joinCode = params.get("join");
+        let updated = loaded;
         if (joinCode) {
           const cleanCode = sanitizeCodeClient(joinCode);
           updated = {
@@ -99,24 +131,77 @@ export function AttendanceApp() {
               groupCode: cleanCode,
             },
           };
-          saveAppState(updated);
           setActiveTab("leaderboard");
           showToast(`Joined squad ${cleanCode}`);
         }
-      }
 
-      setState(updated);
-      setNowMs(Date.now());
-      setHydrated(true);
-    }, 0);
-    return () => clearTimeout(timer);
+        setAccount(sessionData.user);
+        setState(updated);
+        setNowMs(Date.now());
+        setHydrated(true);
+        setAuthReady(true);
+      } catch (error) {
+        if (!cancelled) {
+          setBootError(
+            error instanceof Error
+              ? error.message
+              : "Could not load your account."
+          );
+        }
+      }
+    }
+
+    void initializeAccount();
+    return () => {
+      cancelled = true;
+    };
   }, [showToast]);
 
-  // Persist every state change locally
+  // Persist account-owned state on the server after a short debounce.
   useEffect(() => {
-    if (!hydrated) return;
-    saveAppState(state);
-  }, [state, hydrated]);
+    if (!hydrated || !account) return;
+    const timer = setTimeout(() => {
+      void fetch("/api/account", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state }),
+      }).then((response) => {
+        if (!response.ok) throw new Error("Could not save your account data.");
+        setAccountSyncError(null);
+      }).catch(() => {
+        setAccountSyncError("Some changes may not be saved. Check your connection.");
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [state, hydrated, account]);
+
+  const handleAuthenticated = useCallback(
+    async (user: UserAccount) => {
+      const response = await fetch("/api/account", { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not load your account data.");
+      const data = (await response.json()) as { state: StoredAppState };
+      let loaded = data.state;
+      const joinCode = new URLSearchParams(window.location.search).get("join");
+      if (joinCode) {
+        loaded = {
+          ...loaded,
+          settings: {
+            ...loaded.settings,
+            groupCode: sanitizeCodeClient(joinCode),
+          },
+        };
+        setActiveTab("leaderboard");
+        showToast(`Joined squad ${sanitizeCodeClient(joinCode)}`);
+      }
+      setAccount(user);
+      setState(loaded);
+      setNowMs(Date.now());
+      setBootError(null);
+      setHydrated(true);
+      setAuthReady(true);
+    },
+    [showToast]
+  );
 
   // Keep clock ticking every 30s for live 2h window updates
   useEffect(() => {
@@ -428,6 +513,54 @@ export function AttendanceApp() {
     [showToast]
   );
 
+  const handleImportIcsUrl = useCallback(
+    async (url: string) => {
+      setIcsError(null);
+      setIsImportingCalendar(true);
+      try {
+        const response = await fetch("/api/calendar/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        const result = (await response.json()) as {
+          error?: string;
+          sessions?: StoredAppState["sessions"];
+        };
+        const importedSessions = result.sessions;
+        if (!response.ok || !importedSessions) {
+          throw new Error(result.error || "Could not import that calendar.");
+        }
+        const importedAt = Date.now();
+        setState((prev) => ({
+          ...prev,
+          sessions: importedSessions,
+          records: applyAllCampusPings(
+            prev.pings,
+            importedSessions,
+            prev.records
+          ),
+          lastIcsFileName: "Tabula iCal URL",
+          lastIcsUploadedAtMs: importedAt,
+          settings: {
+            ...prev.settings,
+            isDemoMode: false,
+          },
+        }));
+        showToast(`Imported ${importedSessions.length} sessions from Tabula`);
+      } catch (error) {
+        setIcsError(
+          error instanceof Error
+            ? error.message
+            : "Could not import that calendar."
+        );
+      } finally {
+        setIsImportingCalendar(false);
+      }
+    },
+    [showToast]
+  );
+
   const handleLoadDemo = useCallback(() => {
     const now = Date.now();
     const demoSessions = generateDemoWarwickTimetable(now);
@@ -481,6 +614,7 @@ export function AttendanceApp() {
         settings: {
           ...prev.settings,
           ...partial,
+          memberId: prev.settings.memberId,
         },
       }));
     },
@@ -532,6 +666,7 @@ export function AttendanceApp() {
           settings: {
             ...prev.settings,
             ...(parsed.settings ?? {}),
+            memberId: prev.settings.memberId,
           },
           lastIcsFileName: parsed.lastIcsFileName,
           lastIcsUploadedAtMs: parsed.lastIcsUploadedAtMs,
@@ -545,16 +680,69 @@ export function AttendanceApp() {
   );
 
   const handleClearAll = useCallback(() => {
-    const fresh = createDefaultAppState(generateMemberId(), Date.now());
+    const fresh = createDefaultAppState(
+      account?.memberId ?? generateMemberId(),
+      Date.now()
+    );
     setState(fresh);
     setGeoPhase("idle");
     setGeoMessage(null);
     setLastVerifiedCount(0);
-    showToast("Cleared local timetable & attendance data");
-  }, [showToast]);
+    showToast("Cleared timetable & attendance data");
+  }, [account?.memberId, showToast]);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      const saveResponse = await fetch("/api/account", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state }),
+      });
+      if (!saveResponse.ok) {
+        throw new Error("Could not save your latest changes before signing out.");
+      }
+      const response = await fetch("/api/auth/signout", { method: "POST" });
+      if (!response.ok) throw new Error("Could not sign out.");
+      setAccount(null);
+      setHydrated(false);
+      setAuthReady(true);
+      setState(createDefaultAppState());
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not sign out."
+      );
+    }
+  }, [showToast, state]);
 
   const lastPing =
     state.pings.length > 0 ? state.pings[state.pings.length - 1] : null;
+
+  if (bootError) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-[#09080f] px-5">
+        <div className="max-w-sm rounded-3xl border border-rose-500/25 bg-[#13121b] p-5 text-center">
+          <p role="alert" className="text-sm text-rose-200">{bootError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="mt-4 min-h-10 rounded-xl bg-white/10 px-4 text-xs font-semibold text-white hover:bg-white/15"
+          >
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
+  if (!authReady) {
+    return (
+      <main className="flex min-h-dvh items-center justify-center bg-[#09080f] text-sm text-zinc-400">
+        Loading your account...
+      </main>
+    );
+  }
+  if (!hydrated || !account) {
+    return <AccountGate onAuthenticated={handleAuthenticated} />;
+  }
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#09080f]">
@@ -608,6 +796,14 @@ export function AttendanceApp() {
 
       {/* Main Scrollable Content */}
       <main className="flex-1 px-4 pb-28 pt-4">
+        {accountSyncError && (
+          <p
+            role="status"
+            className="mb-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
+          >
+            {accountSyncError}
+          </p>
+        )}
         {!hydrated ? (
           <div className="space-y-3">
             <div className="h-36 animate-pulse rounded-3xl bg-white/5" />
@@ -630,6 +826,8 @@ export function AttendanceApp() {
             onSimulateCampusPing={simulateDemoCampusPing}
             onSetStatus={handleSetStatus}
             onUploadIcsFile={handleUploadIcsFile}
+            onImportIcsUrl={handleImportIcsUrl}
+            isImportingCalendar={isImportingCalendar}
             onLoadDemo={handleLoadDemo}
           />
         ) : activeTab === "timetable" ? (
@@ -680,8 +878,12 @@ export function AttendanceApp() {
             lastIcsUploadedAtMs={state.lastIcsUploadedAtMs}
             pings={state.pings}
             icsError={icsError}
+            accountEmail={account.email}
+            isImportingCalendar={isImportingCalendar}
             onUpdateSettings={handleUpdateSettings}
             onUploadIcsFile={handleUploadIcsFile}
+            onImportIcsUrl={handleImportIcsUrl}
+            onSignOut={handleSignOut}
             onLoadDemo={handleLoadDemo}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}

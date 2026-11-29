@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CalendarPlus, Sparkles, Upload } from "lucide-react";
 import {
   CampusCheckInCard,
@@ -33,6 +33,8 @@ interface TodayViewProps {
   onSimulateCampusPing: () => void;
   onSetStatus: (sessionId: string, status: AttendanceStatus) => void;
   onUploadIcsFile: (file: File) => void;
+  onImportIcsUrl: (url: string) => void;
+  isImportingCalendar: boolean;
   onLoadDemo: () => void;
 }
 
@@ -52,9 +54,12 @@ export function TodayView({
   onSimulateCampusPing,
   onSetStatus,
   onUploadIcsFile,
+  onImportIcsUrl,
+  isImportingCalendar,
   onLoadDemo,
 }: TodayViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [calendarUrl, setCalendarUrl] = useState("");
 
   const todayKey = getLondonDayKey(nowMs);
   const todaySessions = sessions.filter(
@@ -94,10 +99,9 @@ export function TodayView({
             Import Your Warwick Timetable
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-            Download your <code className="text-violet-300">.ics</code> file from{" "}
-            <span className="font-medium text-zinc-200">tabula.warwick.ac.uk</span>{" "}
-            (Timetable → Export as iCal) and upload it here. Everything stays on
-            your phone.
+            Paste your Tabula iCal subscription link to import your timetable.
+            You can also upload an <code className="text-violet-300">.ics</code>{" "}
+            file. Your calendar link is used once and never saved.
           </p>
 
           {icsError && (
@@ -119,6 +123,31 @@ export function TodayView({
           />
 
           <div className="mt-4 flex flex-col gap-2">
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                onImportIcsUrl(calendarUrl);
+              }}
+            >
+              <input
+                type="url"
+                required
+                value={calendarUrl}
+                onChange={(event) => setCalendarUrl(event.target.value)}
+                placeholder="https://tabula.warwick.ac.uk/..."
+                aria-label="Tabula iCal URL"
+                className="min-h-[46px] rounded-2xl border border-white/10 bg-black/30 px-4 text-xs text-white outline-none placeholder:text-zinc-600 focus:border-violet-400"
+              />
+              <button
+                type="submit"
+                disabled={isImportingCalendar}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition active:scale-[0.98] hover:bg-violet-500 disabled:opacity-60"
+              >
+                {isImportingCalendar ? "Importing calendar..." : "Import from iCal link"}
+              </button>
+            </form>
+
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
