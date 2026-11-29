@@ -10,7 +10,7 @@ import {
   Sparkles,
   TriangleAlert,
 } from "lucide-react";
-import { isWithinTwoHoursBeforeLecture } from "@/lib/campus-geofence";
+import { isWithinAttendanceWindow } from "@/lib/campus-geofence";
 import { formatLondonTime } from "@/lib/warwick-calendar";
 import type {
   AttendanceRecord,
@@ -54,7 +54,7 @@ export function CampusCheckInCard({
   onSimulateCampusPing,
 }: CampusCheckInCardProps) {
   const activeWindowSessions = sessions.filter((s) =>
-    isWithinTwoHoursBeforeLecture(nowMs, s.startMs)
+    isWithinAttendanceWindow(nowMs, s.startMs, s.endMs)
   );
   const unverifiedInWindow = activeWindowSessions.filter(
     (s) => records[s.id]?.status !== "attended" && records[s.id]?.status !== "cancelled"
@@ -63,7 +63,7 @@ export function CampusCheckInCard({
   const nextWindowSession = sessions.find(
     (s) =>
       s.startMs > nowMs &&
-      !isWithinTwoHoursBeforeLecture(nowMs, s.startMs) &&
+      !isWithinAttendanceWindow(nowMs, s.startMs, s.endMs) &&
       records[s.id]?.status !== "cancelled"
   );
 
@@ -113,18 +113,18 @@ export function CampusCheckInCard({
                   ? lastPing.isOnCampus
                     ? `Verified at ${lastPing.zoneName} (${formatLondonTime(lastPing.timestampMs)})`
                     : `Last check: ${lastPing.distanceMeters ?? "?"}m outside campus`
-                  : "Open on campus ≤2h before a lecture to auto-mark attended.")}
+                  : "Open on campus up to 2h before or during a lecture to auto-mark attended.")}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Strict 2-hour window live banner */}
+      {/* Attendance check-in window live banner */}
       <div className="mt-3 rounded-2xl border border-white/10 bg-black/25 px-3 py-2.5 text-xs">
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 font-medium text-violet-200">
             <Compass className="h-3.5 w-3.5 text-violet-400" />
-            Strict ≤2h Before Lecture Rule
+            Attendance Check-In Window
           </span>
           {lastVerifiedCount > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
@@ -139,7 +139,7 @@ export function CampusCheckInCard({
               {activeWindowSessions.length} lecture
               {activeWindowSessions.length > 1 ? "s" : ""}
             </span>{" "}
-            currently in your 2h check-in window
+            currently in your attendance check-in window
             {unverifiedInWindow.length > 0
               ? ` (${unverifiedInWindow.length} waiting for campus check).`
               : " — all verified!"}
@@ -157,7 +157,7 @@ export function CampusCheckInCard({
           </p>
         ) : (
           <p className="mt-1 text-zinc-400">
-            No upcoming lectures within the next 2 hours right now.
+            No lectures are currently eligible for campus check-in.
           </p>
         )}
       </div>

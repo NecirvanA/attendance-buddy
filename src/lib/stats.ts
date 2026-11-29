@@ -15,8 +15,8 @@ export function getEffectiveSessionStatus(
 ): AttendanceStatus {
   const explicit = records[session.id]?.status;
   if (explicit) return explicit;
-  // Once a scheduled lecture has started and wasn't verified on campus <=2h before,
-  // it remains "pending" until end time, after which it counts as missed/unverified.
+  // An on-campus check-in can still verify attendance until the lecture ends.
+  // After that, an unverified lecture counts as missed.
   if (session.endMs <= nowMs) {
     return "missed";
   }

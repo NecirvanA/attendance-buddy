@@ -86,9 +86,10 @@ export function SettingsView({
         <p className="mt-1 text-xs leading-relaxed text-zinc-400">
           Account details and synced attendance are encrypted before they are
           saved on Vercel/Upstash. Raw GPS coordinates are used briefly for
-          campus checks and are not retained. Your chosen display name and
-          attendance totals are shared with the squad shown in Ranks. Account
-          data is kept until you delete your account.
+          campus checks and are not retained. Your username and attendance
+          totals are shown on the global leaderboard; your chosen display name
+          and attendance totals are also shared with the squad shown in Ranks.
+          Account data is kept until you delete your account.
         </p>
         <p className="mt-2 text-xs leading-relaxed text-zinc-500">
           Email addresses are not verified. There is no password reset, so
@@ -106,7 +107,7 @@ export function SettingsView({
           <div className="mt-3 space-y-2">
             <p className="text-xs text-rose-200">
               This permanently removes your account, timetable, attendance
-              history, and squad leaderboard entry.
+              history, and global and squad leaderboard entries.
             </p>
             <div className="flex gap-2">
               <button
@@ -231,7 +232,7 @@ export function SettingsView({
         <div className="rounded-2xl border border-white/10 bg-black/25 p-3 text-xs text-zinc-300">
           <strong className="text-white">Attendance rule:</strong> Opening the
           app while inside a Warwick campus zone marks any scheduled lecture
-          starting within the next <strong>2 hours (≤2h before start)</strong> as{" "}
+          starting within the next <strong>2 hours</strong> or currently in progress as{" "}
           <span className="text-emerald-300 font-semibold">Attended</span>.
         </div>
 

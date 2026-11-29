@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Warwick Attendance Buddy",
     short_name: "WABuddy",
     description:
-      "Mobile-first lecture attendance tracker & friend leaderboard for the University of Warwick.",
+      "Mobile-first lecture attendance tracker with friend and global leaderboards for the University of Warwick.",
     start_url: "/",
     display: "standalone",
     background_color: "#09080f",

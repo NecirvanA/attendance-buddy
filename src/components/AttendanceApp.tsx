@@ -75,6 +75,9 @@ export function AttendanceApp() {
   const [leaderboardEntries, setLeaderboardEntries] = useState<
     LeaderboardEntry[]
   >([]);
+  const [globalLeaderboardEntries, setGlobalLeaderboardEntries] = useState<
+    LeaderboardEntry[]
+  >([]);
   const [isSyncingLeaderboard, setIsSyncingLeaderboard] = useState(false);
   const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
@@ -416,6 +419,30 @@ export function AttendanceApp() {
           const data = (await res.json()) as { entries: LeaderboardEntry[] };
           setLeaderboardEntries(data.entries);
         }
+
+        const globalUrl = `/api/leaderboard/global?sort=${encodeURIComponent(
+          currentSort
+        )}`;
+        const globalResponse = shouldPost
+          ? await fetch("/api/leaderboard/global", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                attendedCount: currentOverall.attendedCount,
+                caughtUpCount: currentOverall.caughtUpCount,
+                totalEligible: currentOverall.totalEligible,
+                attendancePct: currentOverall.attendancePct ?? 0,
+                effectivePct: currentOverall.effectivePct ?? 0,
+                currentStreak: currentOverall.currentStreak,
+                sort: currentSort,
+              }),
+            })
+          : await fetch(globalUrl);
+        if (!globalResponse.ok) throw new Error("Global leaderboard sync failed");
+        const globalData = (await globalResponse.json()) as {
+          entries: LeaderboardEntry[];
+        };
+        setGlobalLeaderboardEntries(globalData.entries);
       } catch {
         setLeaderboardError(
           "Offline or server unreachable — showing local ranking."
@@ -863,6 +890,7 @@ export function AttendanceApp() {
             records={state.records}
             nowMs={nowMs}
             entries={leaderboardEntries}
+            globalEntries={globalLeaderboardEntries}
             sortBy={sortBy}
             isSyncing={isSyncingLeaderboard}
             syncError={leaderboardError}

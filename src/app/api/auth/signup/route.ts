@@ -22,9 +22,14 @@ export async function POST(request: Request) {
     typeof body.password === "string"
       ? body.password
       : "";
+  const username =
+    body && typeof body === "object" && "username" in body &&
+    typeof body.username === "string"
+      ? body.username
+      : "";
 
   try {
-    const result = await signUp(email, password);
+    const result = await signUp(email, username, password);
     const cookieStore = await cookies();
     cookieStore.set(SESSION_COOKIE, result.sessionToken, {
       httpOnly: true,
@@ -36,10 +41,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ user: result.user }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not create account.";
-    const status = message.includes("already exists")
+    const status =
+      message.includes("already exists") || message.includes("already taken")
       ? 409
       : message.startsWith("Enter a valid") ||
-          message.startsWith("Password must")
+          message.startsWith("Password must") ||
+          message.startsWith("Username must")
         ? 400
         : 500;
     if (status === 500) console.error("POST /api/auth/signup failed:", error);

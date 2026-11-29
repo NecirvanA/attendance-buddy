@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Warwick Attendance Buddy",
   description:
-    "Track Warwick lectures with Tabula .ics import, campus geofence verification, and friend squad leaderboards.",
+    "Track Warwick lectures with Tabula .ics import, campus geofence verification, and friend and global leaderboards.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

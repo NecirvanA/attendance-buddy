@@ -8,6 +8,7 @@ import type { StoredAppState } from "@/lib/storage";
 export interface UserAccount {
   userId: string;
   email: string;
+  username: string;
   memberId: string;
   createdAtMs: number;
 }
@@ -36,11 +37,21 @@ const PASSWORD_BYTES = 32;
 
 const CREATE_ACCOUNT_SCRIPT = `
 if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+if redis.call("EXISTS", KEYS[2]) == 1 then return -1 end
+redis.call("SET", KEYS[1], ARGV[1])
+redis.call("SET", KEYS[2], ARGV[1])
+redis.call("SET", KEYS[3], ARGV[2])
+redis.call("SET", KEYS[4], ARGV[3], "EX", ARGV[4])
+redis.call("SADD", KEYS[5], ARGV[5])
+redis.call("EXPIRE", KEYS[5], ARGV[4])
+return 1
+`;
+
+const SET_USERNAME_SCRIPT = `
+if redis.call("EXISTS", KEYS[1]) == 1 then return 0 end
+if redis.call("GET", KEYS[2]) ~= ARGV[3] then return -1 end
 redis.call("SET", KEYS[1], ARGV[1])
 redis.call("SET", KEYS[2], ARGV[2])
-redis.call("SET", KEYS[3], ARGV[3], "EX", ARGV[4])
-redis.call("SADD", KEYS[4], ARGV[5])
-redis.call("EXPIRE", KEYS[4], ARGV[4])
 return 1
 `;
 
@@ -182,6 +193,10 @@ function emailIndexKey(digest: string): string {
   return `wabuddy:v2:email:${digest}`;
 }
 
+function usernameIndexKey(digest: string): string {
+  return `wabuddy:v2:username:${digest}`;
+}
+
 function sessionKey(token: string): string {
   return `wabuddy:v2:session:${token}`;
 }
@@ -198,10 +213,15 @@ function loginAttemptsKey(digest: string): string {
   return `wabuddy:v2:login-attempts:${digest}`;
 }
 
-function newUser(email: string, passwordHash: string): StoredAccount {
+function newUser(
+  email: string,
+  username: string,
+  passwordHash: string
+): StoredAccount {
   return {
     userId: `u-${crypto.randomUUID()}`,
     email,
+    username,
     memberId: `w-${crypto.randomUUID().slice(0, 12)}`,
     createdAtMs: Date.now(),
     passwordHash,
@@ -234,6 +254,7 @@ async function getSqliteDb(): Promise<DatabaseSyncType> {
     CREATE TABLE IF NOT EXISTS accounts_v2 (
       user_id TEXT PRIMARY KEY,
       email_digest TEXT NOT NULL UNIQUE,
+      username_digest TEXT UNIQUE,
       encrypted_account TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS auth_sessions_v2 (
@@ -253,6 +274,15 @@ async function getSqliteDb(): Promise<DatabaseSyncType> {
       window_start_ms INTEGER NOT NULL
     );
   `);
+  const accountColumns = db
+    .prepare("PRAGMA table_info(accounts_v2)")
+    .all() as Array<{ name: string }>;
+  if (!accountColumns.some((column) => column.name === "username_digest")) {
+    db.exec("ALTER TABLE accounts_v2 ADD COLUMN username_digest TEXT");
+  }
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_v2_username ON accounts_v2 (username_digest)"
+  );
   sqliteDb = db;
   return db;
 }
@@ -309,6 +339,20 @@ export function normalizeEmail(value: string): string {
   return email;
 }
 
+export function normalizeUsername(value: string): string {
+  const username = value.trim();
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+    throw new Error(
+      "Username must be 3–20 characters using only letters, numbers, and underscores."
+    );
+  }
+  return username;
+}
+
+function usernameDigest(username: string): string {
+  return keyedDigest("account-username-v2", username.toLowerCase());
+}
+
 function validatePassword(password: string): void {
   if (password.length < 12) {
     throw new Error("Password must be at least 12 characters.");
@@ -330,6 +374,7 @@ function publicUser(account: StoredAccount): UserAccount {
   return {
     userId: account.userId,
     email: account.email,
+    username: account.username ?? "",
     memberId: account.memberId,
     createdAtMs: account.createdAtMs,
   };
@@ -364,14 +409,17 @@ async function createSession(
 
 export async function signUp(
   rawEmail: string,
+  rawUsername: string,
   password: string
 ): Promise<AuthResult> {
   const email = normalizeEmail(rawEmail);
+  const username = normalizeUsername(rawUsername);
   validatePassword(password);
   const digest = emailDigest(email);
+  const nameDigest = usernameDigest(username);
   await ensureLegacyDataRemoved();
   const passwordHash = await hashPassword(password);
-  const account = newUser(email, passwordHash);
+  const account = newUser(email, username, passwordHash);
   const encryptedAccount = serializeAccount(account);
   const token = makeSessionToken();
   const expiresAtMs = Date.now() + SESSION_TTL_MS;
@@ -382,8 +430,9 @@ export async function signUp(
     const created = await upstashCommand<number>(upstash, [
       "EVAL",
       CREATE_ACCOUNT_SCRIPT,
-      4,
+      5,
       emailIndexKey(digest),
+      usernameIndexKey(nameDigest),
       accountKey(account.userId),
       sessionKey(token),
       userSessionsKey(account.userId),
@@ -393,14 +442,19 @@ export async function signUp(
       SESSION_TTL_SECONDS,
       token,
     ]);
-    if (created !== 1) throw new Error("An account with this email already exists.");
+    if (created === 0) {
+      throw new Error("An account with this email already exists.");
+    }
+    if (created !== 1) {
+      throw new Error("That username is already taken.");
+    }
   } else {
     const db = await getSqliteDb();
     db.exec("BEGIN IMMEDIATE");
     try {
       db.prepare(
-        "INSERT INTO accounts_v2 (user_id, email_digest, encrypted_account) VALUES (?, ?, ?)"
-      ).run(account.userId, digest, encryptedAccount);
+        "INSERT INTO accounts_v2 (user_id, email_digest, username_digest, encrypted_account) VALUES (?, ?, ?, ?)"
+      ).run(account.userId, digest, nameDigest, encryptedAccount);
       db.prepare(
         "INSERT INTO auth_sessions_v2 (token, user_id, expires_at_ms) VALUES (?, ?, ?)"
       ).run(token, account.userId, expiresAtMs);
@@ -408,13 +462,89 @@ export async function signUp(
     } catch (error) {
       db.exec("ROLLBACK");
       if (error instanceof Error && error.message.includes("UNIQUE")) {
-        throw new Error("An account with this email already exists.");
+        const existingEmail = await getAccountByDigest(digest);
+        if (existingEmail) {
+          throw new Error("An account with this email already exists.");
+        }
+        throw new Error("That username is already taken.");
       }
       throw error;
     }
   }
 
   return { user: publicUser(account), sessionToken: token, expiresAtMs };
+}
+
+export async function setAccountUsername(
+  userId: string,
+  rawUsername: string
+): Promise<UserAccount> {
+  const username = normalizeUsername(rawUsername);
+  const nameDigest = usernameDigest(username);
+  const upstash = getUpstashConfig();
+  if (upstash) {
+    const key = accountKey(userId);
+    const existing = await upstashCommand<string | null>(upstash, [
+      "GET",
+      key,
+    ]);
+    if (!existing) throw new Error("Account not found.");
+    const account = parseAccount(existing, userId);
+    if (account.username) {
+      if (account.username.toLowerCase() === username.toLowerCase()) {
+        return publicUser(account);
+      }
+      throw new Error("Username is already set.");
+    }
+    const updatedAccount = { ...account, username };
+    const result = await upstashCommand<number>(upstash, [
+      "EVAL",
+      SET_USERNAME_SCRIPT,
+      2,
+      usernameIndexKey(nameDigest),
+      key,
+      userId,
+      serializeAccount(updatedAccount),
+      existing,
+    ]);
+    if (result === 0) throw new Error("That username is already taken.");
+    if (result !== 1) throw new Error("Username is already set.");
+    return publicUser(updatedAccount);
+  }
+
+  const db = await getSqliteDb();
+  const row = db
+    .prepare(
+      "SELECT encrypted_account, username_digest FROM accounts_v2 WHERE user_id = ?"
+    )
+    .get(userId) as
+    | { encrypted_account: string; username_digest: string | null }
+    | undefined;
+  if (!row) throw new Error("Account not found.");
+  const account = parseAccount(row.encrypted_account, userId);
+  if (row.username_digest) {
+    if (account.username?.toLowerCase() === username.toLowerCase()) {
+      return publicUser(account);
+    }
+    throw new Error("Username is already set.");
+  }
+  const updatedAccount = { ...account, username };
+  try {
+    const result = db
+      .prepare(
+        `UPDATE accounts_v2
+         SET username_digest = ?, encrypted_account = ?
+         WHERE user_id = ? AND username_digest IS NULL`
+      )
+      .run(nameDigest, serializeAccount(updatedAccount), userId);
+    if (result.changes !== 1) throw new Error("Username is already set.");
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("UNIQUE")) {
+      throw new Error("That username is already taken.");
+    }
+    throw error;
+  }
+  return publicUser(updatedAccount);
 }
 
 async function getAccountByDigest(
@@ -681,6 +811,9 @@ export async function deleteAccount(userId: string): Promise<void> {
     await upstashCommand(upstash, [
       "DEL",
       emailIndexKey(digest),
+      ...(account.username
+        ? [usernameIndexKey(usernameDigest(account.username))]
+        : []),
       accountKey(userId),
       accountStateKey(userId),
       userSessionsKey(userId),

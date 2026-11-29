@@ -7,7 +7,10 @@ import {
 } from "@/lib/auth-db";
 import { getCurrentUser, SESSION_COOKIE } from "@/lib/auth-session";
 import { createDefaultAppState, type StoredAppState } from "@/lib/storage";
-import { removeLeaderboardMember } from "@/lib/leaderboard-db";
+import {
+  removeGlobalLeaderboardMember,
+  removeLeaderboardMember,
+} from "@/lib/leaderboard-db";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -135,6 +138,7 @@ export async function DELETE(request: NextRequest) {
         user.memberId
       );
     }
+    await removeGlobalLeaderboardMember(user.memberId);
     await deleteAccount(user.userId);
     const cookieStore = await cookies();
     cookieStore.delete(SESSION_COOKIE);

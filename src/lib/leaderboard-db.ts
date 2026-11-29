@@ -79,6 +79,10 @@ function groupDigest(groupCode: string): string {
   return keyedDigest("leaderboard-group-v2", groupCode);
 }
 
+function globalGroupDigest(): string {
+  return keyedDigest("global-leaderboard-v1", "all-users");
+}
+
 function memberDigest(groupHash: string, memberId: string): string {
   return keyedDigest(`leaderboard-member-v2:${groupHash}`, memberId);
 }
@@ -171,7 +175,19 @@ export async function listSquadLeaderboard(
   sortBy: LeaderboardSort = "most_attended"
 ): Promise<LeaderboardEntry[]> {
   const safeCode = sanitizeGroupCode(groupCode);
-  const groupHash = groupDigest(safeCode);
+  return listByGroupDigest(groupDigest(safeCode), sortBy);
+}
+
+export async function listGlobalLeaderboard(
+  sortBy: LeaderboardSort = "most_attended"
+): Promise<LeaderboardEntry[]> {
+  return listByGroupDigest(globalGroupDigest(), sortBy);
+}
+
+async function listByGroupDigest(
+  groupHash: string,
+  sortBy: LeaderboardSort
+): Promise<LeaderboardEntry[]> {
   const upstash = getUpstashConfig();
 
   if (upstash) {
@@ -229,7 +245,20 @@ export async function upsertLeaderboardMember(
   payload: UpsertLeaderboardPayload
 ): Promise<LeaderboardEntry> {
   const entry = normalizeEntry(payload);
-  const groupHash = groupDigest(entry.groupCode);
+  return upsertByGroupDigest(entry, groupDigest(entry.groupCode));
+}
+
+export async function upsertGlobalLeaderboardMember(
+  payload: Omit<UpsertLeaderboardPayload, "groupCode">
+): Promise<LeaderboardEntry> {
+  const entry = normalizeEntry({ ...payload, groupCode: "GLOBAL" });
+  return upsertByGroupDigest(entry, globalGroupDigest());
+}
+
+async function upsertByGroupDigest(
+  entry: LeaderboardEntry,
+  groupHash: string
+): Promise<LeaderboardEntry> {
   const memberHash = memberDigest(groupHash, entry.memberId);
   const encryptedEntry = encryptJson(
     entry,
@@ -264,8 +293,20 @@ export async function removeLeaderboardMember(
   memberId: string
 ): Promise<boolean> {
   const safeCode = sanitizeGroupCode(groupCode);
+  return removeByGroupDigest(groupDigest(safeCode), memberId);
+}
+
+export async function removeGlobalLeaderboardMember(
+  memberId: string
+): Promise<boolean> {
+  return removeByGroupDigest(globalGroupDigest(), memberId);
+}
+
+async function removeByGroupDigest(
+  groupHash: string,
+  memberId: string
+): Promise<boolean> {
   const safeMemberId = memberId.trim().slice(0, 64);
-  const groupHash = groupDigest(safeCode);
   const memberHash = memberDigest(groupHash, safeMemberId);
   const upstash = getUpstashConfig();
 

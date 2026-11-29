@@ -7,6 +7,7 @@ import { after, describe, it } from "node:test";
 import {
   applyCampusPingToSessions,
   evaluateWarwickCampusLocation,
+  isWithinAttendanceWindow,
   isWithinTwoHoursBeforeLecture,
   TWO_HOURS_MS,
 } from "@/lib/campus-geofence";
@@ -23,6 +24,8 @@ import {
   deleteAccount,
   getAccountState,
   normalizeEmail,
+  normalizeUsername,
+  setAccountUsername,
   signIn,
   signUp,
   saveAccountState,
@@ -75,14 +78,30 @@ describe("v1 -> v2 storage migration", () => {
           CREATE TABLE sessions (token TEXT);
           CREATE TABLE member_links (member_id TEXT);
           CREATE TABLE account_states (user_id TEXT, state_json TEXT);
+          CREATE TABLE accounts_v2 (
+            user_id TEXT PRIMARY KEY,
+            email_digest TEXT NOT NULL UNIQUE,
+            encrypted_account TEXT NOT NULL
+          );
           INSERT INTO users (username) VALUES ('old@example.com');
         `);
         legacyDb.close();
 
         assert.equal(normalizeEmail("  STUDENT@EXAMPLE.COM "), "student@example.com");
-        const result = await signUp("Student@Example.com", "correct-horse-battery-staple");
+        assert.equal(normalizeUsername("  Student_1 "), "Student_1");
+        const result = await signUp(
+          "Student@Example.com",
+          "Student_1",
+          "correct-horse-battery-staple"
+        );
         assert.equal(result.user.email, "student@example.com");
+        assert.equal(result.user.username, "Student_1");
         assert.notEqual(result.user.memberId, "");
+        assert.equal(
+          (await signIn("student@example.com", "correct-horse-battery-staple"))
+            .user.username,
+          "Student_1"
+        );
         assert.equal(
           (await signIn("student@example.com", "correct-horse-battery-staple"))
             .user.userId,
@@ -93,8 +112,60 @@ describe("v1 -> v2 storage migration", () => {
           /Invalid email or password/
         );
         await assert.rejects(
-          signUp("STUDENT@example.com", "another-correct-password"),
+          signUp(
+            "STUDENT@example.com",
+            "DifferentName",
+            "another-correct-password"
+          ),
           /already exists/
+        );
+        await assert.rejects(
+          signUp(
+            "another@example.com",
+            "student_1",
+            "another-correct-password"
+          ),
+          /already taken/
+        );
+        await assert.rejects(
+          signUp("invalid@example.com", "bad name", "another-correct-password"),
+          /Username must/
+        );
+        await assert.rejects(
+          setAccountUsername(result.user.userId, "AnotherName"),
+          /already set/
+        );
+
+        const { decryptJson, encryptJson } = await import("@/lib/account-crypto");
+        const accountDb = new DatabaseSync(path.join(tempDir, "auth.db"));
+        const encryptedLegacy = accountDb
+          .prepare("SELECT encrypted_account FROM accounts_v2 WHERE user_id = ?")
+          .get(result.user.userId) as { encrypted_account: string };
+        const accountWithoutUsername = decryptJson<Record<string, unknown>>(
+          encryptedLegacy.encrypted_account,
+          `account:${result.user.userId}`
+        );
+        delete accountWithoutUsername.username;
+        accountDb
+          .prepare(
+            "UPDATE accounts_v2 SET username_digest = NULL, encrypted_account = ? WHERE user_id = ?"
+          )
+          .run(
+            encryptJson(
+              accountWithoutUsername,
+              `account:${result.user.userId}`
+            ),
+            result.user.userId
+          );
+        accountDb.close();
+        assert.equal(
+          (await signIn("student@example.com", "correct-horse-battery-staple"))
+            .user.username,
+          ""
+        );
+        assert.equal(
+          (await setAccountUsername(result.user.userId, "Student_1")).username,
+          "Student_1"
         );
 
         const state = createDefaultAppState(result.user.memberId, 1234);
@@ -269,7 +340,19 @@ describe("Campus Geofence & Strict <=2h Before Lecture Rule", () => {
     );
   });
 
-  it("auto-marks only sessions within 2h before an on-campus ping", () => {
+  it("allows on-campus check-in through the end of a lecture", () => {
+    const start = new Date("2026-11-30T14:00:00Z").getTime();
+    const end = start + 60 * 60_000;
+
+    assert.equal(isWithinAttendanceWindow(start - TWO_HOURS_MS, start, end), true);
+    assert.equal(isWithinAttendanceWindow(start, start, end), true);
+    assert.equal(isWithinAttendanceWindow(start + 30 * 60_000, start, end), true);
+    assert.equal(isWithinAttendanceWindow(end - 1, start, end), true);
+    assert.equal(isWithinAttendanceWindow(end, start, end), false);
+    assert.equal(isWithinAttendanceWindow(end + 1, start, end), false);
+  });
+
+  it("auto-marks on-campus sessions in the pre-lecture window and during lecture", () => {
     const base = new Date("2026-11-30T12:00:00Z").getTime();
     const sessions = [
       {
@@ -285,6 +368,20 @@ describe("Campus Geofence & Strict <=2h Before Lecture Rule", () => {
         endIso: new Date(base).toISOString(),
         startMs: base - 60 * 60_000,
         endMs: base,
+      },
+      {
+        id: "during",
+        uid: "during",
+        summary: "In progress",
+        moduleCode: "CS119",
+        moduleName: "CS119",
+        sessionType: "Lecture" as const,
+        location: "OC1.05",
+        description: "",
+        startIso: new Date(base - 30 * 60_000).toISOString(),
+        endIso: new Date(base + 30 * 60_000).toISOString(),
+        startMs: base - 30 * 60_000,
+        endMs: base + 30 * 60_000,
       },
       {
         id: "in-window",
@@ -332,7 +429,8 @@ describe("Campus Geofence & Strict <=2h Before Lecture Rule", () => {
     const { updatedRecords, newlyVerifiedSessionIds } =
       applyCampusPingToSessions(ping, sessions, existing);
 
-    assert.deepEqual(newlyVerifiedSessionIds, ["in-window"]);
+    assert.deepEqual(newlyVerifiedSessionIds, ["during", "in-window"]);
+    assert.equal(updatedRecords["during"]?.status, "attended");
     assert.equal(updatedRecords["in-window"]?.status, "attended");
     assert.equal(updatedRecords["past"], undefined);
     assert.equal(updatedRecords["too-far"], undefined);
@@ -476,8 +574,11 @@ describe("SQLite Leaderboard Persistence", async () => {
   process.env.DATABASE_PATH = dbPath;
 
   const {
+    listGlobalLeaderboard,
     listSquadLeaderboard,
+    removeGlobalLeaderboardMember,
     removeLeaderboardMember,
+    upsertGlobalLeaderboardMember,
     upsertLeaderboardMember,
   } = await import("@/lib/leaderboard-db");
 
@@ -540,6 +641,37 @@ describe("SQLite Leaderboard Persistence", async () => {
       (await listSquadLeaderboard("CS2026", "most_attended")).length,
       1
     );
+
+    await upsertGlobalLeaderboardMember({
+      memberId: "global-member",
+      displayName: "public_name",
+      attendedCount: 18,
+      caughtUpCount: 0,
+      totalEligible: 20,
+      attendancePct: 90,
+      effectivePct: 90,
+      currentStreak: 3,
+    });
+    await upsertLeaderboardMember({
+      memberId: "squad-only",
+      displayName: "Squad Only",
+      groupCode: "GLOBAL",
+      attendedCount: 10,
+      caughtUpCount: 0,
+      totalEligible: 10,
+      attendancePct: 100,
+      effectivePct: 100,
+      currentStreak: 2,
+    });
+    assert.deepEqual(
+      (await listGlobalLeaderboard()).map((entry) => entry.memberId),
+      ["global-member"]
+    );
+    assert.deepEqual(
+      (await listSquadLeaderboard("GLOBAL")).map((entry) => entry.memberId),
+      ["squad-only"]
+    );
+    assert.equal(await removeGlobalLeaderboardMember("global-member"), true);
   });
 
   it("uses Upstash Redis REST API when UPSTASH env vars are set", async () => {

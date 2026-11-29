@@ -135,6 +135,17 @@ export function isWithinTwoHoursBeforeLecture(
   return leadMs >= 0 && leadMs <= TWO_HOURS_MS;
 }
 
+export function isWithinAttendanceWindow(
+  pingTimeMs: number,
+  lectureStartMs: number,
+  lectureEndMs: number
+): boolean {
+  return (
+    isWithinTwoHoursBeforeLecture(pingTimeMs, lectureStartMs) ||
+    (pingTimeMs >= lectureStartMs && pingTimeMs < lectureEndMs)
+  );
+}
+
 export function applyCampusPingToSessions(
   ping: CampusPing,
   sessions: LectureSession[],
@@ -154,7 +165,13 @@ export function applyCampusPingToSessions(
   const newlyVerifiedSessionIds: string[] = [];
 
   for (const session of sessions) {
-    if (!isWithinTwoHoursBeforeLecture(ping.timestampMs, session.startMs)) {
+    if (
+      !isWithinAttendanceWindow(
+        ping.timestampMs,
+        session.startMs,
+        session.endMs
+      )
+    ) {
       continue;
     }
 

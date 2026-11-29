@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   Flame,
+  Globe2,
   PlayCircle,
   RefreshCw,
   Share2,
@@ -34,6 +35,7 @@ interface LeaderboardViewProps {
   records: Record<string, AttendanceRecord>;
   nowMs: number;
   entries: LeaderboardEntry[];
+  globalEntries: LeaderboardEntry[];
   sortBy: LeaderboardSort;
   isSyncing: boolean;
   syncError: string | null;
@@ -51,6 +53,7 @@ export function LeaderboardView({
   records,
   nowMs,
   entries,
+  globalEntries,
   sortBy,
   isSyncing,
   syncError,
@@ -59,7 +62,9 @@ export function LeaderboardView({
   onUpdateSquad,
   onSetStatus,
 }: LeaderboardViewProps) {
-  const [subTab, setSubTab] = useState<"leaderboard" | "modules">("leaderboard");
+  const [subTab, setSubTab] = useState<
+    "leaderboard" | "global" | "modules"
+  >("leaderboard");
   const [includeDemoFriends, setIncludeDemoFriends] = useState(
     settings.isDemoMode
   );
@@ -107,6 +112,9 @@ export function LeaderboardView({
 
   const myRank =
     mergedEntries.findIndex((e) => e.memberId === settings.memberId) + 1;
+  const sortedGlobalEntries = sortLeaderboardEntries(globalEntries, sortBy);
+  const globalRank =
+    sortedGlobalEntries.findIndex((e) => e.memberId === settings.memberId) + 1;
 
   const handleCopyInvite = async () => {
     if (typeof window === "undefined") return;
@@ -125,7 +133,7 @@ export function LeaderboardView({
   return (
     <div className="space-y-4">
       {/* Top Sub-Tab Switcher */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-[#13121b] p-1">
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-white/10 bg-[#13121b] p-1">
         <button
           type="button"
           onClick={() => setSubTab("leaderboard")}
@@ -136,7 +144,19 @@ export function LeaderboardView({
           }`}
         >
           <Trophy className="h-3.5 w-3.5" />
-          Friend Leaderboard
+          Friends
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab("global")}
+          className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition ${
+            subTab === "global"
+              ? "bg-violet-600 text-white shadow"
+              : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          <Globe2 className="h-3.5 w-3.5" />
+          Global
         </button>
         <button
           type="button"
@@ -148,7 +168,7 @@ export function LeaderboardView({
           }`}
         >
           <Award className="h-3.5 w-3.5" />
-          My Modules ({modules.length})
+          Modules ({modules.length})
         </button>
       </div>
 
@@ -408,6 +428,114 @@ export function LeaderboardView({
               );
             })}
           </div>
+        </div>
+      ) : subTab === "global" ? (
+        <div className="space-y-3">
+          <section className="rounded-3xl border border-white/10 bg-[#13121b] p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Globe2 className="h-4 w-4 text-violet-300" />
+                  Global Leaderboard
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Usernames and attendance stats are visible to everyone here.
+                </p>
+                <p className="mt-2 text-xs text-zinc-400">
+                  {sortedGlobalEntries.length} participant
+                  {sortedGlobalEntries.length === 1 ? "" : "s"}
+                  {globalRank > 0 && ` · Your rank: #${globalRank}`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshLeaderboard}
+                disabled={isSyncing}
+                aria-label="Refresh global leaderboard"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-zinc-200 disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${isSyncing ? "animate-spin" : ""}`}
+                />
+              </button>
+            </div>
+            {syncError && (
+              <p className="mt-2 text-[11px] text-amber-300">{syncError}</p>
+            )}
+          </section>
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/10 bg-[#13121b] p-1">
+            <button
+              type="button"
+              onClick={() => onChangeSort("most_attended")}
+              className={`min-h-[38px] rounded-xl text-xs font-semibold ${
+                sortBy === "most_attended"
+                  ? "bg-emerald-500/20 text-emerald-200"
+                  : "text-zinc-400"
+              }`}
+            >
+              Most Lectures
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeSort("highest_pct")}
+              className={`min-h-[38px] rounded-xl text-xs font-semibold ${
+                sortBy === "highest_pct"
+                  ? "bg-emerald-500/20 text-emerald-200"
+                  : "text-zinc-400"
+              }`}
+            >
+              Highest %
+            </button>
+          </div>
+          {sortedGlobalEntries.length === 0 ? (
+            <p className="rounded-2xl border border-white/10 bg-[#13121b] p-4 text-center text-xs text-zinc-400">
+              Global rankings will appear once users have attendance data.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {sortedGlobalEntries.map((entry, index) => {
+                const isMe = entry.memberId === settings.memberId;
+                return (
+                  <div
+                    key={entry.memberId}
+                    className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                      isMe
+                        ? "border-violet-500/45 bg-violet-950/35"
+                        : "border-white/10 bg-[#13121b]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-white">
+                        #{index + 1} @{entry.displayName}
+                        {isMe && (
+                          <span className="ml-1.5 text-[10px] text-violet-200">
+                            You
+                          </span>
+                        )}
+                      </p>
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        {entry.attendedCount}/{entry.totalEligible} attended
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-base font-bold text-emerald-300">
+                        {sortBy === "most_attended"
+                          ? entry.attendedCount
+                          : entry.totalEligible > 0
+                            ? `${entry.attendancePct.toFixed(1)}%`
+                            : "—"}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {sortBy === "most_attended"
+                          ? `${entry.attendancePct.toFixed(1)}%`
+                          : `${entry.attendedCount} lectures`}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">
