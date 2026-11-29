@@ -52,14 +52,19 @@ export function createDefaultSettings(memberId: string = ""): UserSettings {
   };
 }
 
-export function createDefaultAppState(memberId: string = ""): StoredAppState {
+// trackingStartMs defaults to 0 so this can run during server prerender
+// (Next.js forbids Date.now() there); client callers pass Date.now().
+export function createDefaultAppState(
+  memberId: string = "",
+  trackingStartMs: number = 0
+): StoredAppState {
   return {
     version: CURRENT_VERSION,
     sessions: [],
     records: {},
     pings: [],
     settings: createDefaultSettings(memberId),
-    trackingStartMs: Date.now(),
+    trackingStartMs,
   };
 }
 
@@ -70,7 +75,7 @@ export function loadAppState(): StoredAppState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const initial = createDefaultAppState(generateMemberId());
+      const initial = createDefaultAppState(generateMemberId(), Date.now());
       saveAppState(initial);
       return initial;
     }
@@ -102,7 +107,7 @@ export function loadAppState(): StoredAppState {
     if (needsMigration) saveAppState(state);
     return state;
   } catch {
-    return createDefaultAppState();
+    return createDefaultAppState(generateMemberId(), Date.now());
   }
 }
 

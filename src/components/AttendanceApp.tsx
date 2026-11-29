@@ -545,7 +545,7 @@ export function AttendanceApp() {
   );
 
   const handleClearAll = useCallback(() => {
-    const fresh = createDefaultAppState(generateMemberId());
+    const fresh = createDefaultAppState(generateMemberId(), Date.now());
     setState(fresh);
     setGeoPhase("idle");
     setGeoMessage(null);
