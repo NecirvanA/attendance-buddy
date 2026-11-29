@@ -22,9 +22,3 @@ Run tests:
 ```bash
 npm test
 ```
-
-## Deploying to Vercel (with Persistent Leaderboard)
-
-1. Import this repository into [Vercel](https://vercel.com).
-2. In your Vercel project, go to **Storage** → add **Upstash Redis** (free tier). Vercel will automatically configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` (or `KV_REST_API_*`).
-3. Deploy — when those env vars are absent locally, the app automatically falls back to local SQLite (`.data/leaderboard.db`).
