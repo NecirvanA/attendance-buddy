@@ -1,0 +1,416 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, it } from "node:test";
+
+import {
+  applyCampusPingToSessions,
+  evaluateWarwickCampusLocation,
+  isWithinTwoHoursBeforeLecture,
+  TWO_HOURS_MS,
+} from "@/lib/campus-geofence";
+import {
+  generateDemoWarwickTimetable,
+  parseWarwickIcs,
+} from "@/lib/ics-parser";
+import {
+  computeOverallAndModuleStats,
+  sortLeaderboardEntries,
+} from "@/lib/stats";
+import { getWarwickTermInfo } from "@/lib/warwick-calendar";
+import type {
+  AttendanceRecord,
+  CampusPing,
+  LeaderboardEntry,
+} from "@/types/attendance";
+
+describe("Warwick Calendar", () => {
+  it("computes Term 1 Week 8 for late Nov 2026", () => {
+    const info = getWarwickTermInfo(new Date("2026-11-29T12:00:00Z"));
+    assert.equal(info.academicYear, "2026/27");
+    assert.equal(info.termShort, "Term 1");
+    assert.equal(info.weekNumber, 8);
+    assert.equal(info.label, "Term 1 · Week 8");
+  });
+
+  it("identifies Christmas vacation cleanly", () => {
+    const info = getWarwickTermInfo(new Date("2026-12-25T12:00:00Z"));
+    assert.equal(info.isTeachingTerm, false);
+    assert.equal(info.termName, "Vacation");
+  });
+});
+
+describe("Tabula ICS Parser", () => {
+  it("parses single, recurring, and cancelled events with Warwick codes", () => {
+    const sampleIcs = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//University of Warwick//Tabula//EN",
+      "BEGIN:VEVENT",
+      "UID:tabula-cs118-01",
+      "DTSTART:20261130T100000Z",
+      "DTEND:20261130T110000Z",
+      "SUMMARY:CS118 Programming for Computer Scientists (Lecture)",
+      "LOCATION:OC1.05 (Oculus)",
+      "RRULE:FREQ=WEEKLY;COUNT=2",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:tabula-ma137-02",
+      "DTSTART:20261130T140000Z",
+      "DTEND:20261130T150000Z",
+      "SUMMARY:MA137 Mathematical Analysis - Seminar",
+      "LOCATION:MS.01",
+      "END:VEVENT",
+      "BEGIN:VEVENT",
+      "UID:tabula-cancelled-03",
+      "DTSTART:20261130T160000Z",
+      "DTEND:20261130T170000Z",
+      "SUMMARY:EC107 Economics Lecture",
+      "STATUS:CANCELLED",
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const anchor = new Date("2026-11-29T12:00:00Z").getTime();
+    const sessions = parseWarwickIcs(sampleIcs, anchor);
+
+    assert.equal(sessions.length, 3);
+    assert.equal(sessions[0].moduleCode, "CS118");
+    assert.equal(sessions[0].sessionType, "Lecture");
+    assert.equal(sessions[0].location, "OC1.05 (Oculus)");
+    assert.equal(sessions[1].moduleCode, "MA137");
+    assert.equal(sessions[1].sessionType, "Seminar");
+    assert.equal(sessions[2].moduleCode, "CS118");
+  });
+
+  it("generates demo timetable with upcoming 2h window lectures", () => {
+    const now = new Date("2026-11-29T12:00:00Z").getTime();
+    const demo = generateDemoWarwickTimetable(now);
+    assert.ok(demo.length >= 10);
+    const inWindow = demo.filter((s) =>
+      isWithinTwoHoursBeforeLecture(now, s.startMs)
+    );
+    assert.ok(inWindow.length >= 2);
+  });
+});
+
+describe("Campus Geofence & Strict <=2h Before Lecture Rule", () => {
+  it("recognizes Warwick Main, Gibbet Hill, and Westwood campuses", () => {
+    const oculus = evaluateWarwickCampusLocation(52.3827, -1.5611, "full_campus");
+    assert.equal(oculus.isOnCampus, true);
+    assert.equal(oculus.zoneId, "main_campus");
+
+    const wms = evaluateWarwickCampusLocation(52.3748, -1.5506, "full_campus");
+    assert.equal(wms.isOnCampus, true);
+    assert.equal(wms.zoneId, "gibbet_hill");
+
+    const westwood = evaluateWarwickCampusLocation(52.3865, -1.565, "full_campus");
+    assert.equal(westwood.isOnCampus, true);
+    assert.equal(westwood.zoneId, "westwood");
+
+    const leamington = evaluateWarwickCampusLocation(52.292, -1.537, "full_campus");
+    assert.equal(leamington.isOnCampus, false);
+  });
+
+  it("excludes outer campus halls when teaching_core mode is selected", () => {
+    // Westwood is outside central teaching core & Gibbet Hill core
+    const res = evaluateWarwickCampusLocation(52.3865, -1.565, "teaching_core");
+    assert.equal(res.isOnCampus, false);
+  });
+
+  it("strictly checks 0 <= lectureStart - pingTime <= 2 hours", () => {
+    const lectureStart = new Date("2026-11-30T14:00:00Z").getTime();
+
+    // Exactly 2 hours before -> valid
+    assert.equal(
+      isWithinTwoHoursBeforeLecture(lectureStart - TWO_HOURS_MS, lectureStart),
+      true
+    );
+    // 45 minutes before -> valid
+    assert.equal(
+      isWithinTwoHoursBeforeLecture(lectureStart - 45 * 60_000, lectureStart),
+      true
+    );
+    // Exact lecture start -> valid
+    assert.equal(isWithinTwoHoursBeforeLecture(lectureStart, lectureStart), true);
+    // 2 hours + 1 ms before -> invalid
+    assert.equal(
+      isWithinTwoHoursBeforeLecture(lectureStart - TWO_HOURS_MS - 1, lectureStart),
+      false
+    );
+    // 1 minute AFTER lecture started -> invalid (strictly before lecture)
+    assert.equal(
+      isWithinTwoHoursBeforeLecture(lectureStart + 60_000, lectureStart),
+      false
+    );
+  });
+
+  it("auto-marks only sessions within 2h before an on-campus ping", () => {
+    const base = new Date("2026-11-30T12:00:00Z").getTime();
+    const sessions = [
+      {
+        id: "past",
+        uid: "past",
+        summary: "Past",
+        moduleCode: "CS118",
+        moduleName: "CS118",
+        sessionType: "Lecture" as const,
+        location: "OC1.05",
+        description: "",
+        startIso: new Date(base - 60 * 60_000).toISOString(),
+        endIso: new Date(base).toISOString(),
+        startMs: base - 60 * 60_000,
+        endMs: base,
+      },
+      {
+        id: "in-window",
+        uid: "in-window",
+        summary: "Soon",
+        moduleCode: "MA137",
+        moduleName: "MA137",
+        sessionType: "Lecture" as const,
+        location: "MS.01",
+        description: "",
+        startIso: new Date(base + 90 * 60_000).toISOString(),
+        endIso: new Date(base + 150 * 60_000).toISOString(),
+        startMs: base + 90 * 60_000,
+        endMs: base + 150 * 60_000,
+      },
+      {
+        id: "too-far",
+        uid: "too-far",
+        summary: "Later",
+        moduleCode: "ST115",
+        moduleName: "ST115",
+        sessionType: "Lecture" as const,
+        location: "L3",
+        description: "",
+        startIso: new Date(base + 3 * 60 * 60_000).toISOString(),
+        endIso: new Date(base + 4 * 60 * 60_000).toISOString(),
+        startMs: base + 3 * 60 * 60_000,
+        endMs: base + 4 * 60 * 60_000,
+      },
+    ];
+
+    const ping: CampusPing = {
+      id: "p1",
+      timestampMs: base,
+      lat: 52.3827,
+      lng: -1.5611,
+      accuracyMeters: 15,
+      isOnCampus: true,
+      zoneId: "main_campus",
+      zoneName: "Main Campus",
+      distanceMeters: 160,
+    };
+
+    const existing: Record<string, AttendanceRecord> = {};
+    const { updatedRecords, newlyVerifiedSessionIds } =
+      applyCampusPingToSessions(ping, sessions, existing);
+
+    assert.deepEqual(newlyVerifiedSessionIds, ["in-window"]);
+    assert.equal(updatedRecords["in-window"]?.status, "attended");
+    assert.equal(updatedRecords["past"], undefined);
+    assert.equal(updatedRecords["too-far"], undefined);
+  });
+});
+
+describe("Stats & Leaderboard Ranking", () => {
+  it("computes percentages, safe skips, and sorts leaderboard modes accurately", () => {
+    const entries: LeaderboardEntry[] = [
+      {
+        memberId: "a",
+        displayName: "Alex",
+        groupCode: "WARWICK",
+        attendedCount: 24,
+        caughtUpCount: 0,
+        totalEligible: 30,
+        attendancePct: 80,
+        effectivePct: 80,
+        currentStreak: 3,
+        updatedAtMs: 1,
+      },
+      {
+        memberId: "b",
+        displayName: "Bella",
+        groupCode: "WARWICK",
+        attendedCount: 19,
+        caughtUpCount: 1,
+        totalEligible: 20,
+        attendancePct: 95,
+        effectivePct: 100,
+        currentStreak: 8,
+        updatedAtMs: 1,
+      },
+      {
+        memberId: "c",
+        displayName: "Zero",
+        groupCode: "WARWICK",
+        attendedCount: 0,
+        caughtUpCount: 0,
+        totalEligible: 0,
+        attendancePct: 0,
+        effectivePct: 0,
+        currentStreak: 0,
+        updatedAtMs: 1,
+      },
+    ];
+
+    const byMostAttended = sortLeaderboardEntries(entries, "most_attended");
+    assert.deepEqual(
+      byMostAttended.map((e) => e.memberId),
+      ["a", "b", "c"]
+    );
+
+    const byHighestPct = sortLeaderboardEntries(entries, "highest_pct");
+    assert.deepEqual(
+      byHighestPct.map((e) => e.memberId),
+      ["b", "a", "c"]
+    );
+  });
+
+  it("calculates safe skips and target progress", () => {
+    const now = new Date("2026-11-30T18:00:00Z").getTime();
+    const sessions = Array.from({ length: 5 }, (_, i) => ({
+      id: `s-${i}`,
+      uid: `s-${i}`,
+      summary: `CS118 Lecture ${i}`,
+      moduleCode: "CS118",
+      moduleName: "Programming",
+      sessionType: "Lecture" as const,
+      location: "OC1.05",
+      description: "",
+      startIso: new Date(now - (5 - i) * 3_600_000).toISOString(),
+      endIso: new Date(now - (4 - i) * 3_600_000).toISOString(),
+      startMs: now - (5 - i) * 3_600_000,
+      endMs: now - (4 - i) * 3_600_000,
+    }));
+
+    const records: Record<string, AttendanceRecord> = {};
+    for (const s of sessions) {
+      records[s.id] = { sessionId: s.id, status: "attended", updatedAtMs: now };
+    }
+
+    const { overall } = computeOverallAndModuleStats(sessions, records, 80, now);
+    assert.equal(overall.attendedCount, 5);
+    assert.equal(overall.totalEligible, 5);
+    assert.equal(overall.attendancePct, 100);
+    assert.equal(overall.currentStreak, 5);
+    assert.equal(overall.safeSkipsLeft, 1); // 5 / 6 = 83.3% >= 80%
+  });
+});
+
+describe("SQLite Leaderboard Persistence", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wabuddy-test-"));
+  const dbPath = path.join(tmpDir, "leaderboard.db");
+  process.env.DATABASE_PATH = dbPath;
+
+  const {
+    listSquadLeaderboard,
+    removeLeaderboardMember,
+    upsertLeaderboardMember,
+  } = await import("@/lib/leaderboard-db");
+
+  after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("upserts, sorts, and deletes squad members", async () => {
+    await upsertLeaderboardMember({
+      memberId: "m1",
+      displayName: "Sam",
+      groupCode: "CS2026",
+      attendedCount: 15,
+      caughtUpCount: 1,
+      totalEligible: 16,
+      attendancePct: 93.8,
+      effectivePct: 100,
+      currentStreak: 5,
+    });
+    await upsertLeaderboardMember({
+      memberId: "m2",
+      displayName: "Jordan",
+      groupCode: "CS2026",
+      attendedCount: 20,
+      caughtUpCount: 0,
+      totalEligible: 25,
+      attendancePct: 80,
+      effectivePct: 80,
+      currentStreak: 2,
+    });
+
+    const most = await listSquadLeaderboard("CS2026", "most_attended");
+    assert.deepEqual(
+      most.map((e) => e.displayName),
+      ["Jordan", "Sam"]
+    );
+
+    const pct = await listSquadLeaderboard("CS2026", "highest_pct");
+    assert.deepEqual(
+      pct.map((e) => e.displayName),
+      ["Sam", "Jordan"]
+    );
+
+    const removed = await removeLeaderboardMember("CS2026", "m2");
+    assert.equal(removed, true);
+    assert.equal(
+      (await listSquadLeaderboard("CS2026", "most_attended")).length,
+      1
+    );
+  });
+
+  it("uses Upstash Redis REST API when UPSTASH env vars are set", async () => {
+    const hashStore = new Map<string, string>();
+    const originalFetch = globalThis.fetch;
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+
+    globalThis.fetch = (async (_url, init) => {
+      const cmd = JSON.parse(String(init?.body)) as unknown[];
+      const op = String(cmd[0]);
+      if (op === "HSET") {
+        hashStore.set(String(cmd[2]), String(cmd[3]));
+        return new Response(JSON.stringify({ result: 1 }), { status: 200 });
+      }
+      if (op === "HGETALL") {
+        const flat: string[] = [];
+        for (const [k, v] of hashStore.entries()) {
+          flat.push(k, v);
+        }
+        return new Response(JSON.stringify({ result: flat }), { status: 200 });
+      }
+      if (op === "HDEL") {
+        const existed = hashStore.delete(String(cmd[2])) ? 1 : 0;
+        return new Response(JSON.stringify({ result: existed }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ result: null }), { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await upsertLeaderboardMember({
+        memberId: "u1",
+        displayName: "Maya",
+        groupCode: "CLOUD",
+        attendedCount: 11,
+        caughtUpCount: 0,
+        totalEligible: 12,
+        attendancePct: 91.7,
+        effectivePct: 91.7,
+        currentStreak: 4,
+      });
+
+      const list = await listSquadLeaderboard("CLOUD", "highest_pct");
+      assert.equal(list.length, 1);
+      assert.equal(list[0].displayName, "Maya");
+
+      const del = await removeLeaderboardMember("CLOUD", "u1");
+      assert.equal(del, true);
+      assert.equal((await listSquadLeaderboard("CLOUD", "highest_pct")).length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    }
+  });
+});

@@ -1,0 +1,150 @@
+import type {
+  AttendanceRecord,
+  CampusPing,
+  LeaderboardEntry,
+  LectureSession,
+  UserSettings,
+} from "@/types/attendance";
+
+export interface StoredAppState {
+  version: 1;
+  sessions: LectureSession[];
+  records: Record<string, AttendanceRecord>;
+  pings: CampusPing[];
+  settings: UserSettings;
+  lastIcsFileName?: string;
+  lastIcsUploadedAtMs?: number;
+}
+
+const STORAGE_KEY = "warwick_attendance_buddy_v1";
+
+export function generateMemberId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `w-${crypto.randomUUID().slice(0, 12)}`;
+  }
+  return `w-${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+export function createDefaultSettings(memberId: string = ""): UserSettings {
+  return {
+    displayName: "You",
+    memberId,
+    groupCode: "WARWICK",
+    targetPct: 80,
+    geofenceMode: "full_campus",
+    autoCheckOnOpen: true,
+    isDemoMode: false,
+  };
+}
+
+export function createDefaultAppState(memberId: string = ""): StoredAppState {
+  return {
+    version: 1,
+    sessions: [],
+    records: {},
+    pings: [],
+    settings: createDefaultSettings(memberId),
+  };
+}
+
+export function loadAppState(): StoredAppState {
+  if (typeof window === "undefined") {
+    return createDefaultAppState();
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const initial = createDefaultAppState(generateMemberId());
+      saveAppState(initial);
+      return initial;
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredAppState>;
+    const defaults = createDefaultSettings(generateMemberId());
+    return {
+      version: 1,
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+      records:
+        parsed.records && typeof parsed.records === "object"
+          ? parsed.records
+          : {},
+      pings: Array.isArray(parsed.pings) ? parsed.pings.slice(-150) : [],
+      settings: {
+        ...defaults,
+        ...(parsed.settings ?? {}),
+        memberId: parsed.settings?.memberId || defaults.memberId,
+        groupCode: parsed.settings?.groupCode || defaults.groupCode,
+      },
+      lastIcsFileName: parsed.lastIcsFileName,
+      lastIcsUploadedAtMs: parsed.lastIcsUploadedAtMs,
+    };
+  } catch {
+    return createDefaultAppState();
+  }
+}
+
+export function saveAppState(state: StoredAppState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+export function getDemoFriendEntries(groupCode: string): LeaderboardEntry[] {
+  const now = Date.now();
+  return [
+    {
+      memberId: "demo-friend-maya",
+      displayName: "Maya (CS)",
+      groupCode,
+      attendedCount: 22,
+      caughtUpCount: 1,
+      totalEligible: 23,
+      attendancePct: 95.7,
+      effectivePct: 100,
+      currentStreak: 9,
+      isDemo: true,
+      updatedAtMs: now - 15 * 60 * 1000,
+    },
+    {
+      memberId: "demo-friend-liam",
+      displayName: "Liam (MORSE)",
+      groupCode,
+      attendedCount: 24,
+      caughtUpCount: 2,
+      totalEligible: 28,
+      attendancePct: 85.7,
+      effectivePct: 92.9,
+      currentStreak: 4,
+      isDemo: true,
+      updatedAtMs: now - 42 * 60 * 1000,
+    },
+    {
+      memberId: "demo-friend-priya",
+      displayName: "Priya (Maths)",
+      groupCode,
+      attendedCount: 18,
+      caughtUpCount: 2,
+      totalEligible: 20,
+      attendancePct: 90,
+      effectivePct: 100,
+      currentStreak: 6,
+      isDemo: true,
+      updatedAtMs: now - 2 * 60 * 60 * 1000,
+    },
+    {
+      memberId: "demo-friend-noah",
+      displayName: "Noah (Econ)",
+      groupCode,
+      attendedCount: 14,
+      caughtUpCount: 3,
+      totalEligible: 21,
+      attendancePct: 66.7,
+      effectivePct: 81,
+      currentStreak: 1,
+      isDemo: true,
+      updatedAtMs: now - 5 * 60 * 60 * 1000,
+    },
+  ];
+}
