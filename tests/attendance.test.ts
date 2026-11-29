@@ -20,11 +20,13 @@ import {
 } from "@/lib/stats";
 import { createDefaultAppState, migrateRecordsToV2 } from "@/lib/storage";
 import {
-  createVerificationCode,
+  deleteAccount,
   getAccountState,
   normalizeEmail,
+  signIn,
+  signUp,
   saveAccountState,
-  verifyEmailCode,
+  validateSession,
 } from "@/lib/auth-db";
 
 describe("v1 -> v2 storage migration", () => {
@@ -45,11 +47,11 @@ describe("v1 -> v2 storage migration", () => {
     assert.deepEqual(Object.keys(migrated).sort(), ["echo", "missed", "verified"]);
   });
 
-  describe("Email verification accounts", () => {
-    it("creates a fresh account and persists state after a valid code", async () => {
+  describe("Email and password accounts", () => {
+    it("stores encrypted records/state, authenticates, limits invalid login data, and deletes the account", async () => {
       const previousEnv = {
         databasePath: process.env.DATABASE_PATH,
-        authCodeSecret: process.env.AUTH_CODE_SECRET,
+        encryptionKey: process.env.ACCOUNT_ENCRYPTION_KEY,
         upstashUrl: process.env.UPSTASH_REDIS_REST_URL,
         upstashToken: process.env.UPSTASH_REDIS_REST_TOKEN,
         kvUrl: process.env.KV_REST_API_URL,
@@ -58,7 +60,7 @@ describe("v1 -> v2 storage migration", () => {
       };
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "wabuddy-auth-"));
       process.env.DATABASE_PATH = path.join(tempDir, "local.db");
-      process.env.AUTH_CODE_SECRET = "test-secret-with-more-than-thirty-two-characters";
+      process.env.ACCOUNT_ENCRYPTION_KEY = "a".repeat(64);
       delete process.env.UPSTASH_REDIS_REST_URL;
       delete process.env.UPSTASH_REDIS_REST_TOKEN;
       delete process.env.KV_REST_API_URL;
@@ -66,24 +68,65 @@ describe("v1 -> v2 storage migration", () => {
       delete process.env.VERCEL;
 
       try {
-        assert.equal(normalizeEmail("  STUDENT@EXAMPLE.COM "), "student@example.com");
-        const challenge = await createVerificationCode("Student@Example.com");
-        assert.ok(challenge);
-        assert.equal(await verifyEmailCode(challenge.email, "000000"), null);
+        const { DatabaseSync } = await import("node:sqlite");
+        const legacyDb = new DatabaseSync(path.join(tempDir, "auth.db"));
+        legacyDb.exec(`
+          CREATE TABLE users (username TEXT);
+          CREATE TABLE sessions (token TEXT);
+          CREATE TABLE member_links (member_id TEXT);
+          CREATE TABLE account_states (user_id TEXT, state_json TEXT);
+          INSERT INTO users (username) VALUES ('old@example.com');
+        `);
+        legacyDb.close();
 
-        const result = await verifyEmailCode(challenge.email, challenge.code);
-        assert.ok(result);
+        assert.equal(normalizeEmail("  STUDENT@EXAMPLE.COM "), "student@example.com");
+        const result = await signUp("Student@Example.com", "correct-horse-battery-staple");
         assert.equal(result.user.email, "student@example.com");
         assert.notEqual(result.user.memberId, "");
-        assert.equal(await verifyEmailCode(challenge.email, challenge.code), null);
+        assert.equal(
+          (await signIn("student@example.com", "correct-horse-battery-staple"))
+            .user.userId,
+          result.user.userId
+        );
+        await assert.rejects(
+          signIn("student@example.com", "wrong-password"),
+          /Invalid email or password/
+        );
+        await assert.rejects(
+          signUp("STUDENT@example.com", "another-correct-password"),
+          /already exists/
+        );
 
         const state = createDefaultAppState(result.user.memberId, 1234);
+        state.settings.displayName = "private display marker";
         await saveAccountState(result.user.userId, state);
         assert.deepEqual(await getAccountState(result.user.userId), state);
+        assert.equal(
+          (await validateSession(result.sessionToken))?.userId,
+          result.user.userId
+        );
+
+        const db = new DatabaseSync(path.join(tempDir, "auth.db"));
+        const accountRow = db
+          .prepare("SELECT encrypted_account FROM accounts_v2 WHERE user_id = ?")
+          .get(result.user.userId) as { encrypted_account: string };
+        const stateRow = db
+          .prepare("SELECT encrypted_state FROM account_states_v2 WHERE user_id = ?")
+          .get(result.user.userId) as { encrypted_state: string };
+        assert.equal(accountRow.encrypted_account.includes("student@example.com"), false);
+        assert.equal(stateRow.encrypted_state.includes("private display marker"), false);
+        assert.throws(() =>
+          db.prepare("SELECT username FROM users").get()
+        );
+        db.close();
+
+        await deleteAccount(result.user.userId);
+        assert.equal(await validateSession(result.sessionToken), null);
+        assert.equal(await getAccountState(result.user.userId), null);
       } finally {
         for (const [key, value] of [
           ["DATABASE_PATH", previousEnv.databasePath],
-          ["AUTH_CODE_SECRET", previousEnv.authCodeSecret],
+          ["ACCOUNT_ENCRYPTION_KEY", previousEnv.encryptionKey],
           ["UPSTASH_REDIS_REST_URL", previousEnv.upstashUrl],
           ["UPSTASH_REDIS_REST_TOKEN", previousEnv.upstashToken],
           ["KV_REST_API_URL", previousEnv.kvUrl],
@@ -428,6 +471,8 @@ describe("Stats & Leaderboard Ranking", () => {
 describe("SQLite Leaderboard Persistence", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "wabuddy-test-"));
   const dbPath = path.join(tmpDir, "leaderboard.db");
+  const previousEncryptionKey = process.env.ACCOUNT_ENCRYPTION_KEY;
+  process.env.ACCOUNT_ENCRYPTION_KEY = "b".repeat(64);
   process.env.DATABASE_PATH = dbPath;
 
   const {
@@ -438,6 +483,11 @@ describe("SQLite Leaderboard Persistence", async () => {
 
   after(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (previousEncryptionKey === undefined) {
+      delete process.env.ACCOUNT_ENCRYPTION_KEY;
+    } else {
+      process.env.ACCOUNT_ENCRYPTION_KEY = previousEncryptionKey;
+    }
   });
 
   it("upserts, sorts, and deletes squad members", async () => {
@@ -475,6 +525,14 @@ describe("SQLite Leaderboard Persistence", async () => {
       pct.map((e) => e.displayName),
       ["Sam", "Jordan"]
     );
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(dbPath);
+    const stored = db
+      .prepare("SELECT encrypted_entry FROM leaderboard_members_v2 LIMIT 1")
+      .get() as { encrypted_entry: string };
+    assert.equal(stored.encrypted_entry.includes("Jordan"), false);
+    assert.equal(stored.encrypted_entry.includes("CS2026"), false);
+    db.close();
 
     const removed = await removeLeaderboardMember("CS2026", "m2");
     assert.equal(removed, true);
@@ -527,6 +585,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       const list = await listSquadLeaderboard("CLOUD", "highest_pct");
       assert.equal(list.length, 1);
       assert.equal(list[0].displayName, "Maya");
+      assert.equal([...hashStore.values()][0].includes("Maya"), false);
 
       const del = await removeLeaderboardMember("CLOUD", "u1");
       assert.equal(del, true);

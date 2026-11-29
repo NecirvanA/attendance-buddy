@@ -31,6 +31,7 @@ interface SettingsViewProps {
   onUploadIcsFile: (file: File) => void;
   onImportIcsUrl: (url: string) => void;
   onSignOut: () => void;
+  onDeleteAccount: () => void;
   onLoadDemo: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
@@ -50,6 +51,7 @@ export function SettingsView({
   onUploadIcsFile,
   onImportIcsUrl,
   onSignOut,
+  onDeleteAccount,
   onLoadDemo,
   onExportBackup,
   onImportBackup,
@@ -58,6 +60,7 @@ export function SettingsView({
   const icsInputRef = useRef<HTMLInputElement>(null);
   const backupInputRef = useRef<HTMLInputElement>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [calendarUrl, setCalendarUrl] = useState("");
 
   const recentPings = [...pings].reverse().slice(0, 6);
@@ -77,6 +80,52 @@ export function SettingsView({
           <LogOut className="h-3.5 w-3.5" />
           Sign out
         </button>
+      </section>
+      <section className="rounded-3xl border border-white/10 bg-[#13121b] p-4">
+        <h2 className="text-sm font-semibold text-white">Privacy</h2>
+        <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+          Account details and synced attendance are encrypted before they are
+          saved on Vercel/Upstash. Raw GPS coordinates are used briefly for
+          campus checks and are not retained. Your chosen display name and
+          attendance totals are shared with the squad shown in Ranks. Account
+          data is kept until you delete your account.
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+          Email addresses are not verified. There is no password reset, so
+          losing your password means you cannot recover that account.
+        </p>
+        {!confirmDeleteAccount ? (
+          <button
+            type="button"
+            onClick={() => setConfirmDeleteAccount(true)}
+            className="mt-3 min-h-[40px] w-full rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+          >
+            Delete account and all account data
+          </button>
+        ) : (
+          <div className="mt-3 space-y-2">
+            <p className="text-xs text-rose-200">
+              This permanently removes your account, timetable, attendance
+              history, and squad leaderboard entry.
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onDeleteAccount}
+                className="min-h-[40px] flex-1 rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white hover:bg-rose-500"
+              >
+                Permanently delete
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAccount(false)}
+                className="min-h-[40px] rounded-xl border border-white/15 px-3 text-xs font-semibold text-zinc-300"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Tabula ICS Section */}
@@ -314,6 +363,10 @@ export function SettingsView({
       {/* Backup & Reset */}
       <section className="rounded-3xl border border-white/10 bg-[#13121b] p-4 space-y-2.5">
         <h2 className="text-sm font-semibold text-white">Backup & Data</h2>
+        <p className="text-[11px] leading-relaxed text-zinc-500">
+          JSON backups are downloaded unencrypted. Keep the file somewhere
+          private.
+        </p>
 
         <input
           ref={backupInputRef}

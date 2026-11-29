@@ -246,7 +246,6 @@ export function AttendanceApp() {
     (
       lat: number,
       lng: number,
-      accuracyMeters: number,
       simulated: boolean = false
     ) => {
       const pingTimeMs = Date.now();
@@ -261,13 +260,9 @@ export function AttendanceApp() {
         const ping: CampusPing = {
           id: `ping-${pingTimeMs}`,
           timestampMs: pingTimeMs,
-          lat,
-          lng,
-          accuracyMeters: Math.round(accuracyMeters),
           isOnCampus: check.isOnCampus,
           zoneId: check.zoneId,
           zoneName: check.zoneName,
-          distanceMeters: check.distanceMeters,
           simulated,
         };
 
@@ -325,7 +320,6 @@ export function AttendanceApp() {
         recordPing(
           pos.coords.latitude,
           pos.coords.longitude,
-          pos.coords.accuracy,
           false
         );
       },
@@ -351,7 +345,7 @@ export function AttendanceApp() {
 
   const simulateDemoCampusPing = useCallback(() => {
     // Central Oculus / Piazza coordinates on Warwick Main Campus
-    recordPing(52.3827, -1.5611, 18, true);
+    recordPing(52.3827, -1.5611, true);
   }, [recordPing]);
 
   // Auto-check campus on open when enabled and user has a timetable (or ?checkin=1)
@@ -714,6 +708,28 @@ export function AttendanceApp() {
     }
   }, [showToast, state]);
 
+  const handleDeleteAccount = useCallback(async () => {
+    try {
+      const response = await fetch("/api/account", { method: "DELETE" });
+      if (!response.ok) {
+        const result = (await response.json()) as { error?: string };
+        throw new Error(result.error || "Could not delete the account.");
+      }
+      clearLegacyAppState();
+      setAccount(null);
+      setHydrated(false);
+      setState(createDefaultAppState());
+      setGeoPhase("idle");
+      setGeoMessage(null);
+      setLastVerifiedCount(0);
+      setAuthReady(true);
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Could not delete the account."
+      );
+    }
+  }, [showToast]);
+
   const lastPing =
     state.pings.length > 0 ? state.pings[state.pings.length - 1] : null;
 
@@ -884,6 +900,7 @@ export function AttendanceApp() {
             onUploadIcsFile={handleUploadIcsFile}
             onImportIcsUrl={handleImportIcsUrl}
             onSignOut={handleSignOut}
+            onDeleteAccount={handleDeleteAccount}
             onLoadDemo={handleLoadDemo}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}

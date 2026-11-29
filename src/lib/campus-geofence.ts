@@ -175,9 +175,7 @@ export function applyCampusPingToSessions(
       verifiedCampus: {
         zoneId: ping.zoneId ?? "main_campus",
         zoneName: ping.zoneName ?? "Main Campus",
-        distanceMeters: ping.distanceMeters ?? 0,
         pingAtMs: ping.timestampMs,
-        accuracyMeters: ping.accuracyMeters,
         simulated: ping.simulated,
       },
     };

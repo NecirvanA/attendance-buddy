@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { DatabaseSync as DatabaseSyncType } from "node:sqlite";
+import { decryptJson, encryptJson, keyedDigest } from "@/lib/account-crypto";
 import { sortLeaderboardEntries } from "@/lib/stats";
 import type { LeaderboardEntry, LeaderboardSort } from "@/types/attendance";
 
@@ -44,23 +45,18 @@ async function getSqliteDb(): Promise<DatabaseSyncType> {
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS leaderboard_members (
-      group_code TEXT NOT NULL,
-      member_id TEXT NOT NULL,
-      display_name TEXT NOT NULL,
-      attended_count INTEGER NOT NULL DEFAULT 0,
-      caught_up_count INTEGER NOT NULL DEFAULT 0,
-      total_eligible INTEGER NOT NULL DEFAULT 0,
-      attendance_pct REAL NOT NULL DEFAULT 0,
-      effective_pct REAL NOT NULL DEFAULT 0,
-      current_streak INTEGER NOT NULL DEFAULT 0,
-      is_demo INTEGER NOT NULL DEFAULT 0,
-      updated_at_ms INTEGER NOT NULL,
-      PRIMARY KEY (group_code, member_id)
+    PRAGMA secure_delete = ON;
+    DROP TABLE IF EXISTS leaderboard_members;
+    CREATE TABLE IF NOT EXISTS leaderboard_members_v2 (
+      group_digest TEXT NOT NULL,
+      member_digest TEXT NOT NULL,
+      encrypted_entry TEXT NOT NULL,
+      PRIMARY KEY (group_digest, member_digest)
     );
-    CREATE INDEX IF NOT EXISTS idx_leaderboard_group
-      ON leaderboard_members (group_code);
+    CREATE INDEX IF NOT EXISTS idx_leaderboard_group_v2
+      ON leaderboard_members_v2 (group_digest);
   `);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;");
   dbInstance = db;
   return db;
 }
@@ -79,24 +75,20 @@ export function sanitizeDisplayName(raw: string | null | undefined): string {
   return cleaned || "Warwick Student";
 }
 
-function rowToEntry(row: Record<string, unknown>): LeaderboardEntry {
-  return {
-    memberId: String(row.member_id),
-    displayName: String(row.display_name),
-    groupCode: String(row.group_code),
-    attendedCount: Number(row.attended_count ?? 0),
-    caughtUpCount: Number(row.caught_up_count ?? 0),
-    totalEligible: Number(row.total_eligible ?? 0),
-    attendancePct: Number(row.attendance_pct ?? 0),
-    effectivePct: Number(row.effective_pct ?? 0),
-    currentStreak: Number(row.current_streak ?? 0),
-    isDemo: Number(row.is_demo ?? 0) === 1,
-    updatedAtMs: Number(row.updated_at_ms ?? 0),
-  };
+function groupDigest(groupCode: string): string {
+  return keyedDigest("leaderboard-group-v2", groupCode);
 }
 
-function squadRedisKey(groupCode: string): string {
-  return `wabuddy:squad:${groupCode}`;
+function memberDigest(groupHash: string, memberId: string): string {
+  return keyedDigest(`leaderboard-member-v2:${groupHash}`, memberId);
+}
+
+function squadRedisKey(groupHash: string): string {
+  return `wabuddy:v2:squad:${groupHash}`;
+}
+
+function entryAad(groupHash: string, memberHash: string): string {
+  return `leaderboard:${groupHash}:${memberHash}`;
 }
 
 async function upstashCommand<T = unknown>(
@@ -179,29 +171,32 @@ export async function listSquadLeaderboard(
   sortBy: LeaderboardSort = "most_attended"
 ): Promise<LeaderboardEntry[]> {
   const safeCode = sanitizeGroupCode(groupCode);
+  const groupHash = groupDigest(safeCode);
   const upstash = getUpstashConfig();
 
   if (upstash) {
     const raw = await upstashCommand<string[] | Record<string, string> | null>(
       upstash,
-      ["HGETALL", squadRedisKey(safeCode)]
+      ["HGETALL", squadRedisKey(groupHash)]
     );
     const entries: LeaderboardEntry[] = [];
     if (Array.isArray(raw)) {
       for (let i = 1; i < raw.length; i += 2) {
-        try {
-          entries.push(JSON.parse(raw[i]) as LeaderboardEntry);
-        } catch {
-          // Ignore malformed entry
-        }
+        entries.push(
+          decryptJson<LeaderboardEntry>(
+            raw[i],
+            entryAad(groupHash, raw[i - 1])
+          )
+        );
       }
     } else if (raw && typeof raw === "object") {
-      for (const value of Object.values(raw)) {
-        try {
-          entries.push(JSON.parse(value) as LeaderboardEntry);
-        } catch {
-          // Ignore malformed entry
-        }
+      for (const [memberHash, value] of Object.entries(raw)) {
+        entries.push(
+          decryptJson<LeaderboardEntry>(
+            value,
+            entryAad(groupHash, memberHash)
+          )
+        );
       }
     }
     return sortLeaderboardEntries(entries, sortBy);
@@ -210,61 +205,56 @@ export async function listSquadLeaderboard(
   const db = await getSqliteDb();
   const rows = db
     .prepare(
-      `SELECT group_code, member_id, display_name, attended_count, caught_up_count,
-              total_eligible, attendance_pct, effective_pct, current_streak, is_demo, updated_at_ms
-       FROM leaderboard_members
-       WHERE group_code = ?`
+      `SELECT member_digest, encrypted_entry
+       FROM leaderboard_members_v2
+       WHERE group_digest = ?`
     )
-    .all(safeCode);
+    .all(groupHash) as Array<{
+    member_digest: string;
+    encrypted_entry: string;
+  }>;
 
-  return sortLeaderboardEntries(rows.map(rowToEntry), sortBy);
+  return sortLeaderboardEntries(
+    rows.map((row) =>
+      decryptJson<LeaderboardEntry>(
+        row.encrypted_entry,
+        entryAad(groupHash, row.member_digest)
+      )
+    ),
+    sortBy
+  );
 }
 
 export async function upsertLeaderboardMember(
   payload: UpsertLeaderboardPayload
 ): Promise<LeaderboardEntry> {
   const entry = normalizeEntry(payload);
+  const groupHash = groupDigest(entry.groupCode);
+  const memberHash = memberDigest(groupHash, entry.memberId);
+  const encryptedEntry = encryptJson(
+    entry,
+    entryAad(groupHash, memberHash)
+  );
   const upstash = getUpstashConfig();
 
   if (upstash) {
     await upstashCommand(upstash, [
       "HSET",
-      squadRedisKey(entry.groupCode),
-      entry.memberId,
-      JSON.stringify(entry),
+      squadRedisKey(groupHash),
+      memberHash,
+      encryptedEntry,
     ]);
     return entry;
   }
 
   const db = await getSqliteDb();
   db.prepare(
-    `INSERT INTO leaderboard_members (
-       group_code, member_id, display_name, attended_count, caught_up_count,
-       total_eligible, attendance_pct, effective_pct, current_streak, is_demo, updated_at_ms
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (group_code, member_id) DO UPDATE SET
-       display_name = excluded.display_name,
-       attended_count = excluded.attended_count,
-       caught_up_count = excluded.caught_up_count,
-       total_eligible = excluded.total_eligible,
-       attendance_pct = excluded.attendance_pct,
-       effective_pct = excluded.effective_pct,
-       current_streak = excluded.current_streak,
-       is_demo = excluded.is_demo,
-       updated_at_ms = excluded.updated_at_ms`
-  ).run(
-    entry.groupCode,
-    entry.memberId,
-    entry.displayName,
-    entry.attendedCount,
-    entry.caughtUpCount,
-    entry.totalEligible,
-    entry.attendancePct,
-    entry.effectivePct,
-    entry.currentStreak,
-    entry.isDemo ? 1 : 0,
-    entry.updatedAtMs
-  );
+    `INSERT INTO leaderboard_members_v2 (
+       group_digest, member_digest, encrypted_entry
+     ) VALUES (?, ?, ?)
+     ON CONFLICT (group_digest, member_digest) DO UPDATE SET
+       encrypted_entry = excluded.encrypted_entry`
+  ).run(groupHash, memberHash, encryptedEntry);
 
   return entry;
 }
@@ -275,13 +265,15 @@ export async function removeLeaderboardMember(
 ): Promise<boolean> {
   const safeCode = sanitizeGroupCode(groupCode);
   const safeMemberId = memberId.trim().slice(0, 64);
+  const groupHash = groupDigest(safeCode);
+  const memberHash = memberDigest(groupHash, safeMemberId);
   const upstash = getUpstashConfig();
 
   if (upstash) {
     const deleted = await upstashCommand<number>(upstash, [
       "HDEL",
-      squadRedisKey(safeCode),
-      safeMemberId,
+      squadRedisKey(groupHash),
+      memberHash,
     ]);
     return Number(deleted) > 0;
   }
@@ -289,8 +281,9 @@ export async function removeLeaderboardMember(
   const db = await getSqliteDb();
   const result = db
     .prepare(
-      `DELETE FROM leaderboard_members WHERE group_code = ? AND member_id = ?`
+      `DELETE FROM leaderboard_members_v2
+       WHERE group_digest = ? AND member_digest = ?`
     )
-    .run(safeCode, safeMemberId);
+    .run(groupHash, memberHash);
   return result.changes > 0;
 }

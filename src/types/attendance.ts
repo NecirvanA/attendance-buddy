@@ -33,7 +33,7 @@ export interface LectureSession {
 export interface CampusVerificationMeta {
   zoneId: string;
   zoneName: string;
-  distanceMeters: number;
+  distanceMeters?: number;
   pingAtMs: number;
   accuracyMeters?: number;
   simulated?: boolean;
@@ -49,14 +49,15 @@ export interface AttendanceRecord {
 export interface CampusPing {
   id: string;
   timestampMs: number;
-  lat: number;
-  lng: number;
-  accuracyMeters: number;
   isOnCampus: boolean;
   zoneId?: string;
   zoneName?: string;
-  distanceMeters?: number;
   simulated?: boolean;
+  /** Accepted only for older local backup files; never persisted to accounts. */
+  lat?: number;
+  lng?: number;
+  accuracyMeters?: number;
+  distanceMeters?: number;
 }
 
 export interface UserSettings {
