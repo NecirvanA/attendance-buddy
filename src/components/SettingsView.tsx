@@ -7,7 +7,6 @@ import {
   MapPin,
   LogOut,
   Shield,
-  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -21,7 +20,6 @@ import type {
 interface SettingsViewProps {
   settings: UserSettings;
   sessionCount: number;
-  lastIcsFileName?: string;
   lastIcsUploadedAtMs?: number;
   pings: CampusPing[];
   icsError: string | null;
@@ -32,7 +30,6 @@ interface SettingsViewProps {
   onImportIcsUrl: (url: string) => void;
   onSignOut: () => void;
   onDeleteAccount: () => void;
-  onLoadDemo: () => void;
   onExportBackup: () => void;
   onImportBackup: (file: File) => void;
   onClearAllData: () => void;
@@ -41,7 +38,6 @@ interface SettingsViewProps {
 export function SettingsView({
   settings,
   sessionCount,
-  lastIcsFileName,
   lastIcsUploadedAtMs,
   pings,
   icsError,
@@ -52,7 +48,6 @@ export function SettingsView({
   onImportIcsUrl,
   onSignOut,
   onDeleteAccount,
-  onLoadDemo,
   onExportBackup,
   onImportBackup,
   onClearAllData,
@@ -138,7 +133,7 @@ export function SettingsView({
             </h2>
             <p className="mt-0.5 text-xs text-zinc-400">
               {sessionCount > 0
-                ? `${sessionCount} sessions loaded${lastIcsFileName ? ` from ${lastIcsFileName}` : ""}`
+                ? `${sessionCount} sessions loaded`
                 : "No timetable uploaded yet."}
             </p>
             {lastIcsUploadedAtMs && (
@@ -209,47 +204,32 @@ export function SettingsView({
             {sessionCount > 0 ? "Upload Updated .ics" : "Upload Tabula .ics"}
           </button>
 
-          <button
-            type="button"
-            onClick={onLoadDemo}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/5 px-3.5 text-xs font-semibold text-zinc-200 transition active:scale-[0.98] hover:bg-white/10"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-            Load Demo
-          </button>
         </div>
       </section>
 
-      {/* Campus Geofence & Rules */}
+      {/* Campus Location */}
       <section className="rounded-3xl border border-white/10 bg-[#13121b] p-4 space-y-3.5">
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 text-violet-300" />
           <h2 className="text-sm font-semibold text-white">
-            Campus Geofence & Rules
+            Campus Location
           </h2>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-black/25 p-3 text-xs text-zinc-300">
-          <strong className="text-white">Attendance rule:</strong> Opening the
-          app while inside a Warwick campus zone marks any scheduled lecture
-          starting within the next <strong>2 hours</strong> or currently in progress as{" "}
-          <span className="text-emerald-300 font-semibold">Attended</span>.
-        </div>
-
         <div className="space-y-2">
-          <p className="text-xs font-medium text-zinc-300">Campus Zone Mode</p>
+          <p className="text-xs font-medium text-zinc-300">Location area</p>
           <div className="grid grid-cols-1 gap-2">
             {(
               [
                 {
                   id: "full_campus",
                   title: "Full Warwick Campus",
-                  desc: "Main Campus (950m), Gibbet Hill (550m), Westwood (450m). Best for off-campus students.",
+                  desc: "Wider campus coverage.",
                 },
                 {
                   id: "teaching_core",
                   title: "Teaching Core Only",
-                  desc: "Tighter radius around Oculus / Library / Zeeman / DCS / Gibbet Hill. Best if you live in campus halls.",
+                  desc: "More focused campus coverage.",
                 },
               ] as Array<{ id: GeofenceMode; title: string; desc: string }>
             ).map((option) => (
@@ -282,10 +262,10 @@ export function SettingsView({
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
           <div>
             <p className="text-xs font-semibold text-white">
-              Auto-check campus when opened
+              Check campus when app opens
             </p>
             <p className="text-[11px] text-zinc-400">
-              Automatically verify GPS whenever you open the app.
+              Run a location check automatically when the app starts.
             </p>
           </div>
           <input
@@ -346,11 +326,6 @@ export function SettingsView({
                       ? p.zoneName ?? "On Campus"
                       : `Off Campus (${p.distanceMeters ?? "?"}m)`}
                   </span>
-                  {p.simulated && (
-                    <span className="ml-1.5 text-[10px] text-amber-300">
-                      (Demo)
-                    </span>
-                  )}
                 </div>
                 <span className="font-mono text-[11px] text-zinc-500">
                   {formatLondonDate(p.timestampMs)} {formatLondonTime(p.timestampMs)}

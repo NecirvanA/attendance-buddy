@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       attendancePct: Number(body.attendancePct ?? 0),
       effectivePct: Number(body.effectivePct ?? 0),
       currentStreak: Number(body.currentStreak ?? 0),
-      isDemo: Boolean(body.isDemo),
+      daysAttended: Number(body.daysAttended ?? 0),
     });
 
     const entries = await listSquadLeaderboard(groupCode, sort);

@@ -36,7 +36,6 @@ export interface CampusVerificationMeta {
   distanceMeters?: number;
   pingAtMs: number;
   accuracyMeters?: number;
-  simulated?: boolean;
 }
 
 export interface AttendanceRecord {
@@ -52,7 +51,6 @@ export interface CampusPing {
   isOnCampus: boolean;
   zoneId?: string;
   zoneName?: string;
-  simulated?: boolean;
   /** Accepted only for older local backup files; never persisted to accounts. */
   lat?: number;
   lng?: number;
@@ -67,7 +65,6 @@ export interface UserSettings {
   targetPct: number;
   geofenceMode: GeofenceMode;
   autoCheckOnOpen: boolean;
-  isDemoMode: boolean;
 }
 
 export type LeaderboardSort = "most_attended" | "highest_pct";
@@ -82,7 +79,7 @@ export interface LeaderboardEntry {
   attendancePct: number;
   effectivePct: number;
   currentStreak: number;
-  isDemo?: boolean;
+  daysAttended?: number;
   updatedAtMs: number;
 }
 

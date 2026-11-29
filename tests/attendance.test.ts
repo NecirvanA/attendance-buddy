@@ -12,7 +12,6 @@ import {
   TWO_HOURS_MS,
 } from "@/lib/campus-geofence";
 import {
-  generateDemoWarwickTimetable,
   parseWarwickIcs,
 } from "@/lib/ics-parser";
 import {
@@ -278,15 +277,6 @@ describe("Tabula ICS Parser", () => {
     assert.equal(sessions[2].moduleCode, "CS118");
   });
 
-  it("generates demo timetable with upcoming 2h window lectures", () => {
-    const now = new Date("2026-11-29T12:00:00Z").getTime();
-    const demo = generateDemoWarwickTimetable(now);
-    assert.ok(demo.length >= 10);
-    const inWindow = demo.filter((s) =>
-      isWithinTwoHoursBeforeLecture(now, s.startMs)
-    );
-    assert.ok(inWindow.length >= 2);
-  });
 });
 
 describe("Campus Geofence & Strict <=2h Before Lecture Rule", () => {
@@ -651,6 +641,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       attendancePct: 90,
       effectivePct: 90,
       currentStreak: 3,
+      daysAttended: 8,
     });
     await upsertLeaderboardMember({
       memberId: "squad-only",
@@ -663,10 +654,9 @@ describe("SQLite Leaderboard Persistence", async () => {
       effectivePct: 100,
       currentStreak: 2,
     });
-    assert.deepEqual(
-      (await listGlobalLeaderboard()).map((entry) => entry.memberId),
-      ["global-member"]
-    );
+    const global = await listGlobalLeaderboard();
+    assert.deepEqual(global.map((entry) => entry.memberId), ["global-member"]);
+    assert.equal(global[0].daysAttended, 8);
     assert.deepEqual(
       (await listSquadLeaderboard("GLOBAL")).map((entry) => entry.memberId),
       ["squad-only"]

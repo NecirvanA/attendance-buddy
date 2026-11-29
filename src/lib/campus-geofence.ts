@@ -193,7 +193,6 @@ export function applyCampusPingToSessions(
         zoneId: ping.zoneId ?? "main_campus",
         zoneName: ping.zoneName ?? "Main Campus",
         pingAtMs: ping.timestampMs,
-        simulated: ping.simulated,
       },
     };
     newlyVerifiedSessionIds.push(session.id);

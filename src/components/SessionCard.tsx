@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   XCircle,
 } from "lucide-react";
-import { isWithinAttendanceWindow } from "@/lib/campus-geofence";
 import { getEffectiveSessionStatus } from "@/lib/stats";
 import { formatLondonTime } from "@/lib/warwick-calendar";
 import type {
@@ -69,12 +68,6 @@ export function SessionCard({
     record ? { [session.id]: record } : {},
     nowMs
   );
-  const inCheckInWindow = isWithinAttendanceWindow(
-    nowMs,
-    session.startMs,
-    session.endMs
-  );
-  const minsUntilStart = Math.ceil((session.startMs - nowMs) / 60000);
   const isOngoing = nowMs >= session.startMs && nowMs < session.endMs;
   const badge = isUntracked ? UNTRACKED_BADGE : STATUS_BADGE[effectiveStatus];
 
@@ -92,8 +85,6 @@ export function SessionCard({
       className={`rounded-2xl border p-3.5 transition ${
         effectiveStatus === "cancelled"
           ? "border-white/5 bg-white/[0.02] opacity-65"
-          : inCheckInWindow
-          ? "border-violet-500/40 bg-[#181326]"
           : "border-white/10 bg-[#13121b]"
       }`}
     >
@@ -106,16 +97,6 @@ export function SessionCard({
             <span className="rounded-lg bg-white/8 px-2 py-0.5 text-[11px] font-medium text-zinc-300">
               {session.sessionType}
             </span>
-            {inCheckInWindow && effectiveStatus !== "cancelled" && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/25 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
-                <Clock className="h-2.5 w-2.5" />
-                {isOngoing
-                  ? "During lecture"
-                  : minsUntilStart <= 0
-                    ? "Starting now"
-                    : `2h window · in ${minsUntilStart}m`}
-              </span>
-            )}
             {isOngoing && effectiveStatus !== "cancelled" && (
               <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
                 Live now
@@ -143,7 +124,6 @@ export function SessionCard({
               <ShieldCheck className="h-3.5 w-3.5" />
               Verified at {record.verifiedCampus.zoneName} ·{" "}
               {formatLondonTime(record.verifiedCampus.pingAtMs)}
-              {record.verifiedCampus.simulated ? " (Demo)" : ""}
             </p>
           )}
         </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   Award,
+  CalendarDays,
   Check,
   Copy,
   Flame,
@@ -10,11 +11,11 @@ import {
   PlayCircle,
   RefreshCw,
   Share2,
+  Sparkles,
   Trophy,
   Users,
 } from "lucide-react";
 import { getEffectiveSessionStatus, sortLeaderboardEntries } from "@/lib/stats";
-import { getDemoFriendEntries } from "@/lib/storage";
 import { formatLondonDate, formatLondonTime } from "@/lib/warwick-calendar";
 import type {
   AttendanceRecord,
@@ -29,6 +30,7 @@ import type {
 
 interface LeaderboardViewProps {
   settings: UserSettings;
+  isSpecialAccount: boolean;
   overall: OverallStats;
   modules: ModuleStats[];
   sessions: LectureSession[];
@@ -47,6 +49,7 @@ interface LeaderboardViewProps {
 
 export function LeaderboardView({
   settings,
+  isSpecialAccount,
   overall,
   modules,
   sessions,
@@ -65,9 +68,6 @@ export function LeaderboardView({
   const [subTab, setSubTab] = useState<
     "leaderboard" | "global" | "modules"
   >("leaderboard");
-  const [includeDemoFriends, setIncludeDemoFriends] = useState(
-    settings.isDemoMode
-  );
   const [editingSquad, setEditingSquad] = useState(false);
   const [draftName, setDraftName] = useState(settings.displayName);
   const [draftGroup, setDraftGroup] = useState(settings.groupCode);
@@ -77,7 +77,7 @@ export function LeaderboardView({
     (s) => getEffectiveSessionStatus(s, records, nowMs) === "missed"
   );
 
-  // Merge user's local live entry if offline/unsynced + optional demo friends
+  // Merge user's local live entry if offline or unsynced.
   const mergedEntries = (() => {
     const byId = new Map<string, LeaderboardEntry>();
     for (const e of entries) {
@@ -95,17 +95,8 @@ export function LeaderboardView({
       attendancePct: overall.attendancePct ?? 0,
       effectivePct: overall.effectivePct ?? 0,
       currentStreak: overall.currentStreak,
-      isDemo: settings.isDemoMode,
       updatedAtMs: nowMs,
     });
-
-    if (includeDemoFriends) {
-      for (const demo of getDemoFriendEntries(settings.groupCode)) {
-        if (!byId.has(demo.memberId)) {
-          byId.set(demo.memberId, demo);
-        }
-      }
-    }
 
     return sortLeaderboardEntries(Array.from(byId.values()), sortBy);
   })();
@@ -129,6 +120,57 @@ export function LeaderboardView({
       // Fallback: ignore if clipboard blocked
     }
   };
+
+  const usernameColor = (
+    entry: LeaderboardEntry,
+    rank: number,
+    isMe: boolean
+  ) => {
+    if (isMe && isSpecialAccount) return "text-fuchsia-300";
+    if (rank === 1) return "text-amber-300";
+    if (rank === 2) return "text-slate-200";
+    if (rank === 3) return "text-orange-300";
+    if (entry.currentStreak >= 7) return "text-orange-300";
+    if ((entry.daysAttended ?? 0) >= 10) return "text-cyan-300";
+    if (entry.attendedCount >= 25) return "text-emerald-300";
+    return "text-white";
+  };
+
+  const achievements = (entry: LeaderboardEntry) => (
+    <span className="inline-flex items-center gap-1.5">
+      {entry.currentStreak >= 3 && (
+        <span
+          className={`inline-flex items-center gap-0.5 ${
+            entry.currentStreak >= 7 ? "text-orange-300" : "text-amber-300"
+          }`}
+          title={`${entry.currentStreak} lecture streak`}
+          aria-label={`${entry.currentStreak} lecture streak`}
+        >
+          <Flame className="h-3 w-3" />
+          {entry.currentStreak}
+        </span>
+      )}
+      <span
+        className={`inline-flex items-center gap-0.5 ${
+          (entry.daysAttended ?? 0) >= 10 ? "text-cyan-300" : "text-zinc-400"
+        }`}
+        title={`${entry.daysAttended ?? 0} days attended`}
+        aria-label={`${entry.daysAttended ?? 0} days attended`}
+      >
+        <CalendarDays className="h-3 w-3" />
+        {entry.daysAttended ?? 0}
+      </span>
+      {entry.attendedCount >= 25 && (
+        <span
+          className="inline-flex items-center text-emerald-300"
+          title={`${entry.attendedCount} lectures attended`}
+          aria-label={`${entry.attendedCount} lectures attended`}
+        >
+          <Award className="h-3 w-3" />
+        </span>
+      )}
+    </span>
+  );
 
   return (
     <div className="space-y-4">
@@ -323,23 +365,6 @@ export function LeaderboardView({
             </div>
           </div>
 
-          {/* Demo friends toggle */}
-          <div className="flex items-center justify-between px-1">
-            <span className="text-xs text-zinc-400">
-              {mergedEntries.length} member{mergedEntries.length === 1 ? "" : "s"} in{" "}
-              <span className="font-mono text-zinc-300">{settings.groupCode}</span>
-            </span>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-400">
-              <input
-                type="checkbox"
-                checked={includeDemoFriends}
-                onChange={(e) => setIncludeDemoFriends(e.target.checked)}
-                className="h-4 w-4 rounded border-white/20 accent-violet-500"
-              />
-              Show sample friends
-            </label>
-          </div>
-
           {/* Ranked List */}
           <div className="space-y-2">
             {mergedEntries.map((entry, idx) => {
@@ -371,17 +396,27 @@ export function LeaderboardView({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-semibold text-white">
+                        <p
+                          className={`truncate text-sm font-semibold ${usernameColor(
+                            entry,
+                            rank,
+                            isMe
+                          )}`}
+                        >
                           {entry.displayName}
                         </p>
+                        {isMe && isSpecialAccount && (
+                          <span
+                            className="text-fuchsia-300"
+                            aria-label="Special account"
+                            title="Special account"
+                          >
+                            <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                          </span>
+                        )}
                         {isMe && (
                           <span className="rounded-full bg-violet-500/30 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                             You
-                          </span>
-                        )}
-                        {entry.isDemo && !isMe && (
-                          <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                            Sample
                           </span>
                         )}
                       </div>
@@ -389,12 +424,7 @@ export function LeaderboardView({
                         <span>
                           {entry.attendedCount}/{entry.totalEligible} attended
                         </span>
-                        {entry.currentStreak > 0 && (
-                          <span className="inline-flex items-center gap-0.5 text-amber-300">
-                            <Flame className="h-3 w-3" />
-                            {entry.currentStreak}
-                          </span>
-                        )}
+                        {achievements(entry)}
                       </div>
                     </div>
                   </div>
@@ -494,28 +524,55 @@ export function LeaderboardView({
           ) : (
             <div className="space-y-2">
               {sortedGlobalEntries.map((entry, index) => {
+                const rank = index + 1;
                 const isMe = entry.memberId === settings.memberId;
                 return (
                   <div
                     key={entry.memberId}
                     className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 ${
-                      isMe
+                      isMe && isSpecialAccount
+                        ? "border-fuchsia-500/50 bg-fuchsia-950/30"
+                        : isMe
                         ? "border-violet-500/45 bg-violet-950/35"
                         : "border-white/10 bg-[#13121b]"
                     }`}
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-white">
-                        #{index + 1} @{entry.displayName}
+                      <p
+                        className={`truncate text-sm font-semibold ${usernameColor(
+                          entry,
+                          rank,
+                          isMe
+                        )}`}
+                      >
+                        #{rank} @{entry.displayName}
+                        {isMe && isSpecialAccount && (
+                          <span
+                            className="ml-1 inline-flex text-fuchsia-300"
+                            aria-label="Special account"
+                            title="Special account"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                          </span>
+                        )}
                         {isMe && (
-                          <span className="ml-1.5 text-[10px] text-violet-200">
+                          <span
+                            className={`ml-1.5 text-[10px] ${
+                              isSpecialAccount
+                                ? "text-fuchsia-200"
+                                : "text-violet-200"
+                            }`}
+                          >
                             You
                           </span>
                         )}
                       </p>
-                      <p className="mt-0.5 text-xs text-zinc-400">
-                        {entry.attendedCount}/{entry.totalEligible} attended
-                      </p>
+                      <div className="mt-0.5 flex items-center gap-2 text-xs text-zinc-400">
+                        <span>
+                          {entry.attendedCount}/{entry.totalEligible} attended
+                        </span>
+                        {achievements(entry)}
+                      </div>
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-base font-bold text-emerald-300">

@@ -7,7 +7,7 @@ A mobile-first PWA web app for **University of Warwick** students to track lectu
 - **Email Accounts:** Sign up and sign in with an email and password. Passwords are PBKDF2-hashed; account records and synced attendance are encrypted before storage. Old anonymous browser data is not migrated.
 - **Username & Global Leaderboard:** Choose a unique username when creating an account. Username and attendance totals appear on the global leaderboard; friend squads remain separate.
 - **Tabula iCal Import:** Paste an iCal URL from `tabula.warwick.ac.uk` or upload a `.ics` file. Re-importing updates the schedule while preserving attendance history; a pasted URL is fetched once and not retained.
-- **Campus Check-In:** Opening the app on campus (Main Campus, Gibbet Hill, or Westwood — or Teaching Core mode for campus halls) within 2 hours before a lecture or while it is in progress automatically marks it **Attended**.
+- **Campus Check-In:** Verify campus presence from the app.
 - **Warwick Academic Calendar:** Displays Term 1 / Term 2 / Term 3 and Weeks 1–10.
 - **Echo360 Catch-Up Queue & Module Stats:** Track in-person attendance vs. watched recordings, safe skips remaining, and current streak.
 - **Friend Squad Leaderboards:** Create or join a squad code (`?join=CODE`) and rank by **Most Lectures Attended** or **Highest Attendance %**.

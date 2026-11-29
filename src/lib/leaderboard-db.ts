@@ -128,7 +128,7 @@ export interface UpsertLeaderboardPayload {
   attendancePct: number;
   effectivePct: number;
   currentStreak: number;
-  isDemo?: boolean;
+  daysAttended?: number;
 }
 
 function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
@@ -154,6 +154,7 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
       ? Math.min(100, Math.max(0, Math.round(payload.effectivePct * 10) / 10))
       : 0;
   const currentStreak = Math.max(0, Math.floor(payload.currentStreak));
+  const daysAttended = Math.max(0, Math.floor(payload.daysAttended ?? 0));
 
   return {
     memberId: safeMemberId,
@@ -165,7 +166,7 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
     attendancePct,
     effectivePct,
     currentStreak,
-    isDemo: Boolean(payload.isDemo),
+    daysAttended,
     updatedAtMs: Date.now(),
   };
 }

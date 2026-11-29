@@ -1,7 +1,6 @@
 import type {
   AttendanceRecord,
   CampusPing,
-  LeaderboardEntry,
   LectureSession,
   UserSettings,
 } from "@/types/attendance";
@@ -57,7 +56,6 @@ export function createDefaultSettings(memberId: string = ""): UserSettings {
     targetPct: 80,
     geofenceMode: "full_campus",
     autoCheckOnOpen: true,
-    isDemoMode: false,
   };
 }
 
@@ -127,62 +125,4 @@ export function saveAppState(state: StoredAppState): void {
   } catch {
     // Ignore storage quota errors cleanly
   }
-}
-
-export function getDemoFriendEntries(groupCode: string): LeaderboardEntry[] {
-  const now = Date.now();
-  return [
-    {
-      memberId: "demo-friend-maya",
-      displayName: "Maya (CS)",
-      groupCode,
-      attendedCount: 22,
-      caughtUpCount: 1,
-      totalEligible: 23,
-      attendancePct: 95.7,
-      effectivePct: 100,
-      currentStreak: 9,
-      isDemo: true,
-      updatedAtMs: now - 15 * 60 * 1000,
-    },
-    {
-      memberId: "demo-friend-liam",
-      displayName: "Liam (MORSE)",
-      groupCode,
-      attendedCount: 24,
-      caughtUpCount: 2,
-      totalEligible: 28,
-      attendancePct: 85.7,
-      effectivePct: 92.9,
-      currentStreak: 4,
-      isDemo: true,
-      updatedAtMs: now - 42 * 60 * 1000,
-    },
-    {
-      memberId: "demo-friend-priya",
-      displayName: "Priya (Maths)",
-      groupCode,
-      attendedCount: 18,
-      caughtUpCount: 2,
-      totalEligible: 20,
-      attendancePct: 90,
-      effectivePct: 100,
-      currentStreak: 6,
-      isDemo: true,
-      updatedAtMs: now - 2 * 60 * 60 * 1000,
-    },
-    {
-      memberId: "demo-friend-noah",
-      displayName: "Noah (Econ)",
-      groupCode,
-      attendedCount: 14,
-      caughtUpCount: 3,
-      totalEligible: 21,
-      attendancePct: 66.7,
-      effectivePct: 81,
-      currentStreak: 1,
-      isDemo: true,
-      updatedAtMs: now - 5 * 60 * 60 * 1000,
-    },
-  ];
 }

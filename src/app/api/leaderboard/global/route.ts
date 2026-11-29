@@ -66,6 +66,7 @@ export async function POST(request: NextRequest) {
       attendancePct: readCount(data, "attendancePct"),
       effectivePct: readCount(data, "effectivePct"),
       currentStreak: readCount(data, "currentStreak"),
+      daysAttended: readCount(data, "daysAttended"),
     });
     const entries = await listGlobalLeaderboard(sort);
     return NextResponse.json({ saved, sort, entries });

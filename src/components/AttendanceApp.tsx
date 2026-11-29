@@ -19,7 +19,7 @@ import {
   applyCampusPingToSessions,
   evaluateWarwickCampusLocation,
 } from "@/lib/campus-geofence";
-import { generateDemoWarwickTimetable, parseWarwickIcs } from "@/lib/ics-parser";
+import { parseWarwickIcs } from "@/lib/ics-parser";
 import {
   computeOverallAndModuleStats,
   isUntrackedSession,
@@ -30,7 +30,7 @@ import {
   clearLegacyAppState,
   type StoredAppState,
 } from "@/lib/storage";
-import { getWarwickTermInfo } from "@/lib/warwick-calendar";
+import { getLondonDayKey, getWarwickTermInfo } from "@/lib/warwick-calendar";
 import type {
   AttendanceStatus,
   CampusPing,
@@ -64,7 +64,6 @@ export function AttendanceApp() {
 
   const [geoPhase, setGeoPhase] = useState<GeoCheckPhase>("idle");
   const [geoMessage, setGeoMessage] = useState<string | null>(null);
-  const [lastVerifiedCount, setLastVerifiedCount] = useState(0);
   const [icsError, setIcsError] = useState<string | null>(null);
   const [isImportingCalendar, setIsImportingCalendar] = useState(false);
   const [accountSyncError, setAccountSyncError] = useState<string | null>(null);
@@ -206,7 +205,7 @@ export function AttendanceApp() {
     [showToast]
   );
 
-  // Keep clock ticking every 30s for live 2h window updates
+  // Keep live session status up to date.
   useEffect(() => {
     const id = setInterval(() => {
       setNowMs(Date.now());
@@ -240,6 +239,16 @@ export function AttendanceApp() {
     [state.sessions, state.records, state.trackingStartMs]
   );
 
+  const daysAttended = useMemo(
+    () =>
+      new Set(
+        state.sessions
+          .filter((session) => state.records[session.id]?.status === "attended")
+          .map((session) => getLondonDayKey(session.startMs))
+      ).size,
+    [state.sessions, state.records]
+  );
+
   const termInfo = useMemo(
     () => (hydrated ? getWarwickTermInfo(new Date(nowMs)) : null),
     [hydrated, nowMs]
@@ -248,8 +257,7 @@ export function AttendanceApp() {
   const recordPing = useCallback(
     (
       lat: number,
-      lng: number,
-      simulated: boolean = false
+      lng: number
     ) => {
       const pingTimeMs = Date.now();
       setNowMs(pingTimeMs);
@@ -266,7 +274,6 @@ export function AttendanceApp() {
           isOnCampus: check.isOnCampus,
           zoneId: check.zoneId,
           zoneName: check.zoneName,
-          simulated,
         };
 
         if (!check.isOnCampus) {
@@ -274,7 +281,6 @@ export function AttendanceApp() {
           setGeoMessage(
             `Off campus (${check.distanceMeters.toLocaleString()}m from ${check.nearestZoneName}).`
           );
-          setLastVerifiedCount(0);
           return {
             ...prev,
             pings: [...prev.pings.slice(-149), ping],
@@ -285,7 +291,6 @@ export function AttendanceApp() {
           applyCampusPingToSessions(ping, prev.sessions, prev.records);
 
         setGeoPhase("on_campus");
-        setLastVerifiedCount(newlyVerifiedSessionIds.length);
         setGeoMessage(
           newlyVerifiedSessionIds.length > 0
             ? `On ${check.zoneName} (${check.distanceMeters}m) — marked ${newlyVerifiedSessionIds.length} lecture${newlyVerifiedSessionIds.length > 1 ? "s" : ""} attended!`
@@ -320,17 +325,13 @@ export function AttendanceApp() {
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        recordPing(
-          pos.coords.latitude,
-          pos.coords.longitude,
-          false
-        );
+        recordPing(pos.coords.latitude, pos.coords.longitude);
       },
       (err) => {
         setGeoPhase("error");
         if (err.code === err.PERMISSION_DENIED) {
           setGeoMessage(
-            "Location permission denied. Enable location access to auto-verify lectures on campus."
+            "Location permission denied. Enable location access to complete a campus check."
           );
         } else if (err.code === err.TIMEOUT) {
           setGeoMessage("GPS timed out — tap Verify On Campus Now to retry.");
@@ -344,11 +345,6 @@ export function AttendanceApp() {
         maximumAge: 60_000,
       }
     );
-  }, [recordPing]);
-
-  const simulateDemoCampusPing = useCallback(() => {
-    // Central Oculus / Piazza coordinates on Warwick Main Campus
-    recordPing(52.3827, -1.5611, true);
   }, [recordPing]);
 
   // Auto-check campus on open when enabled and user has a timetable (or ?checkin=1)
@@ -382,6 +378,7 @@ export function AttendanceApp() {
     async (
       currentSettings: UserSettings,
       currentOverall: OverallStats,
+      currentDaysAttended: number,
       currentSort: LeaderboardSort,
       shouldPost: boolean
     ) => {
@@ -402,7 +399,7 @@ export function AttendanceApp() {
               attendancePct: currentOverall.attendancePct ?? 0,
               effectivePct: currentOverall.effectivePct ?? 0,
               currentStreak: currentOverall.currentStreak,
-              isDemo: currentSettings.isDemoMode,
+              daysAttended: currentDaysAttended,
               sort: currentSort,
             }),
           });
@@ -434,6 +431,7 @@ export function AttendanceApp() {
                 attendancePct: currentOverall.attendancePct ?? 0,
                 effectivePct: currentOverall.effectivePct ?? 0,
                 currentStreak: currentOverall.currentStreak,
+                daysAttended: currentDaysAttended,
                 sort: currentSort,
               }),
             })
@@ -461,13 +459,20 @@ export function AttendanceApp() {
       return;
     }
     const timer = setTimeout(() => {
-      void syncAndFetchLeaderboard(state.settings, stats.overall, sortBy, true);
+      void syncAndFetchLeaderboard(
+        state.settings,
+        stats.overall,
+        daysAttended,
+        sortBy,
+        true
+      );
     }, 350);
     return () => clearTimeout(timer);
   }, [
     hydrated,
     state.settings,
     state.sessions.length,
+    daysAttended,
     stats.overall,
     sortBy,
     syncAndFetchLeaderboard,
@@ -516,10 +521,6 @@ export function AttendanceApp() {
             records: updatedRecords,
             lastIcsFileName: file.name,
             lastIcsUploadedAtMs: Date.now(),
-            settings: {
-              ...prev.settings,
-              isDemoMode: false,
-            },
           };
         });
         showToast(`Imported ${parsedSessions.length} sessions from ${file.name}`);
@@ -563,10 +564,6 @@ export function AttendanceApp() {
           ),
           lastIcsFileName: "Tabula iCal URL",
           lastIcsUploadedAtMs: importedAt,
-          settings: {
-            ...prev.settings,
-            isDemoMode: false,
-          },
         }));
         showToast(`Imported ${importedSessions.length} sessions from Tabula`);
       } catch (error) {
@@ -581,52 +578,6 @@ export function AttendanceApp() {
     },
     [showToast]
   );
-
-  const handleLoadDemo = useCallback(() => {
-    const now = Date.now();
-    const demoSessions = generateDemoWarwickTimetable(now);
-    const demoRecords: StoredAppState["records"] = {};
-
-    // Pre-mark a realistic week of past demo lectures so stats + leaderboard shine immediately
-    for (const s of demoSessions) {
-      if (s.endMs < now - 24 * 60 * 60 * 1000) {
-        if (s.moduleCode === "ST115") {
-          demoRecords[s.id] = {
-            sessionId: s.id,
-            status: "missed",
-            updatedAtMs: s.endMs,
-          };
-        } else {
-          demoRecords[s.id] = {
-            sessionId: s.id,
-            status: "attended",
-            updatedAtMs: s.startMs - 20 * 60 * 1000,
-            verifiedCampus: {
-              zoneId: "main_campus",
-              zoneName: "Main Campus",
-              distanceMeters: 165,
-              pingAtMs: s.startMs - 20 * 60 * 1000,
-              simulated: true,
-            },
-          };
-        }
-      }
-    }
-
-    setIcsError(null);
-    setState((prev) => ({
-      ...prev,
-      sessions: demoSessions,
-      records: demoRecords,
-      lastIcsFileName: "warwick-demo-timetable.ics",
-      lastIcsUploadedAtMs: now,
-      settings: {
-        ...prev.settings,
-        isDemoMode: true,
-      },
-    }));
-    showToast("Loaded demo Warwick timetable (try Demo: Ping Campus!)");
-  }, [showToast]);
 
   const handleUpdateSettings = useCallback(
     (partial: Partial<UserSettings>) => {
@@ -708,7 +659,6 @@ export function AttendanceApp() {
     setState(fresh);
     setGeoPhase("idle");
     setGeoMessage(null);
-    setLastVerifiedCount(0);
     showToast("Cleared timetable & attendance data");
   }, [account?.memberId, showToast]);
 
@@ -748,7 +698,6 @@ export function AttendanceApp() {
       setState(createDefaultAppState());
       setGeoPhase("idle");
       setGeoMessage(null);
-      setLastVerifiedCount(0);
       setAuthReady(true);
     } catch (error) {
       showToast(
@@ -862,16 +811,12 @@ export function AttendanceApp() {
             geoMessage={geoMessage}
             lastPing={lastPing}
             geofenceMode={state.settings.geofenceMode}
-            isDemoMode={state.settings.isDemoMode}
-            lastVerifiedCount={lastVerifiedCount}
             icsError={icsError}
             onVerifyCampus={verifyCampusLocation}
-            onSimulateCampusPing={simulateDemoCampusPing}
             onSetStatus={handleSetStatus}
             onUploadIcsFile={handleUploadIcsFile}
             onImportIcsUrl={handleImportIcsUrl}
             isImportingCalendar={isImportingCalendar}
-            onLoadDemo={handleLoadDemo}
           />
         ) : activeTab === "timetable" ? (
           <TimetableView
@@ -884,6 +829,9 @@ export function AttendanceApp() {
         ) : activeTab === "leaderboard" ? (
           <LeaderboardView
             settings={state.settings}
+            isSpecialAccount={
+              account.email.trim().toLowerCase() === "necirvansky@gmail.com"
+            }
             overall={stats.overall}
             modules={stats.modules}
             sessions={trackedSessions}
@@ -899,6 +847,7 @@ export function AttendanceApp() {
               void syncAndFetchLeaderboard(
                 state.settings,
                 stats.overall,
+                daysAttended,
                 newSort,
                 false
               );
@@ -907,6 +856,7 @@ export function AttendanceApp() {
               void syncAndFetchLeaderboard(
                 state.settings,
                 stats.overall,
+                daysAttended,
                 sortBy,
                 true
               )
@@ -918,7 +868,6 @@ export function AttendanceApp() {
           <SettingsView
             settings={state.settings}
             sessionCount={state.sessions.length}
-            lastIcsFileName={state.lastIcsFileName}
             lastIcsUploadedAtMs={state.lastIcsUploadedAtMs}
             pings={state.pings}
             icsError={icsError}
@@ -929,7 +878,6 @@ export function AttendanceApp() {
             onImportIcsUrl={handleImportIcsUrl}
             onSignOut={handleSignOut}
             onDeleteAccount={handleDeleteAccount}
-            onLoadDemo={handleLoadDemo}
             onExportBackup={handleExportBackup}
             onImportBackup={handleImportBackup}
             onClearAllData={handleClearAll}

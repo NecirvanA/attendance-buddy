@@ -82,9 +82,6 @@ export async function PUT(request: NextRequest) {
         isOnCampus: ping.isOnCampus,
         ...(ping.zoneId ? { zoneId: ping.zoneId } : {}),
         ...(ping.zoneName ? { zoneName: ping.zoneName } : {}),
-        ...(typeof ping.simulated === "boolean"
-          ? { simulated: ping.simulated }
-          : {}),
       })),
       records: Object.fromEntries(
         Object.entries(state.records).map(([id, record]) => {
@@ -93,9 +90,6 @@ export async function PUT(request: NextRequest) {
                 zoneId: record.verifiedCampus.zoneId,
                 zoneName: record.verifiedCampus.zoneName,
                 pingAtMs: record.verifiedCampus.pingAtMs,
-                ...(typeof record.verifiedCampus.simulated === "boolean"
-                  ? { simulated: record.verifiedCampus.simulated }
-                  : {}),
               }
             : undefined;
           return [
