@@ -303,6 +303,24 @@ export async function removeGlobalLeaderboardMember(
   return removeByGroupDigest(globalGroupDigest(), memberId);
 }
 
+export async function removeOtherGlobalMembersWithDisplayName(
+  displayName: string,
+  keepMemberId: string
+): Promise<void> {
+  const normalizedName = sanitizeDisplayName(displayName).toLowerCase();
+  const duplicateMemberIds = (await listGlobalLeaderboard())
+    .filter(
+      (entry) =>
+        entry.memberId !== keepMemberId &&
+        sanitizeDisplayName(entry.displayName).toLowerCase() === normalizedName
+    )
+    .map((entry) => entry.memberId);
+
+  await Promise.all(
+    duplicateMemberIds.map((memberId) => removeGlobalLeaderboardMember(memberId))
+  );
+}
+
 async function removeByGroupDigest(
   groupHash: string,
   memberId: string

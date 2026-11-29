@@ -567,6 +567,7 @@ describe("SQLite Leaderboard Persistence", async () => {
     listGlobalLeaderboard,
     listSquadLeaderboard,
     removeGlobalLeaderboardMember,
+    removeOtherGlobalMembersWithDisplayName,
     removeLeaderboardMember,
     upsertGlobalLeaderboardMember,
     upsertLeaderboardMember,
@@ -643,6 +644,26 @@ describe("SQLite Leaderboard Persistence", async () => {
       currentStreak: 3,
       daysAttended: 8,
     });
+    await upsertGlobalLeaderboardMember({
+      memberId: "necirvan-account",
+      displayName: "Necirvan",
+      attendedCount: 12,
+      caughtUpCount: 0,
+      totalEligible: 12,
+      attendancePct: 100,
+      effectivePct: 100,
+      currentStreak: 4,
+    });
+    await upsertGlobalLeaderboardMember({
+      memberId: "necirvan-legacy",
+      displayName: " necirvan ",
+      attendedCount: 2,
+      caughtUpCount: 0,
+      totalEligible: 3,
+      attendancePct: 66.7,
+      effectivePct: 66.7,
+      currentStreak: 1,
+    });
     await upsertLeaderboardMember({
       memberId: "squad-only",
       displayName: "Squad Only",
@@ -655,8 +676,17 @@ describe("SQLite Leaderboard Persistence", async () => {
       currentStreak: 2,
     });
     const global = await listGlobalLeaderboard();
-    assert.deepEqual(global.map((entry) => entry.memberId), ["global-member"]);
-    assert.equal(global[0].daysAttended, 8);
+    assert.deepEqual(
+      global.map((entry) => entry.memberId).sort(),
+      ["global-member", "necirvan-account", "necirvan-legacy"].sort()
+    );
+    assert.equal(global.find((entry) => entry.memberId === "global-member")?.daysAttended, 8);
+    await removeOtherGlobalMembersWithDisplayName("Necirvan", "necirvan-account");
+    const globalAfterCleanup = await listGlobalLeaderboard();
+    assert.deepEqual(
+      globalAfterCleanup.map((entry) => entry.memberId).sort(),
+      ["global-member", "necirvan-account"].sort()
+    );
     assert.deepEqual(
       (await listSquadLeaderboard("GLOBAL")).map((entry) => entry.memberId),
       ["squad-only"]

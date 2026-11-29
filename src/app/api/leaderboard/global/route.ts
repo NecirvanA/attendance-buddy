@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser, SESSION_COOKIE } from "@/lib/auth-session";
 import {
   listGlobalLeaderboard,
+  removeOtherGlobalMembersWithDisplayName,
   upsertGlobalLeaderboardMember,
 } from "@/lib/leaderboard-db";
 import type { LeaderboardSort } from "@/types/attendance";
@@ -68,6 +69,7 @@ export async function POST(request: NextRequest) {
       currentStreak: readCount(data, "currentStreak"),
       daysAttended: readCount(data, "daysAttended"),
     });
+    await removeOtherGlobalMembersWithDisplayName(user.username, user.memberId);
     const entries = await listGlobalLeaderboard(sort);
     return NextResponse.json({ saved, sort, entries });
   } catch (error) {
