@@ -2,17 +2,22 @@
 
 import { useState, type FormEvent } from "react";
 import { CalendarDays } from "lucide-react";
+import { HomeScreenPrompt } from "@/components/HomeScreenPrompt";
 import type { UserAccount } from "@/lib/auth-db";
 
 interface AccountGateProps {
   onAuthenticated: (user: UserAccount) => Promise<void>;
+  initialMode?: "sign-up" | "sign-in";
 }
 
-export function AccountGate({ onAuthenticated }: AccountGateProps) {
+export function AccountGate({
+  onAuthenticated,
+  initialMode = "sign-up",
+}: AccountGateProps) {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [isSignUp, setIsSignUp] = useState(true);
+  const [isSignUp, setIsSignUp] = useState(initialMode === "sign-up");
   const [needsUsername, setNeedsUsername] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -80,6 +85,12 @@ export function AccountGate({ onAuthenticated }: AccountGateProps) {
               ? "Create your account"
               : "Sign in to your account"}
         </p>
+
+        {isSignUp && !needsUsername && (
+          <div className="mt-5">
+            <HomeScreenPrompt compact />
+          </div>
+        )}
 
         <form onSubmit={submit} className="mt-6 space-y-3">
           {(isSignUp || needsUsername) && (

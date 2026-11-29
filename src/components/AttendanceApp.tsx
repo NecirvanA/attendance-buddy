@@ -12,6 +12,7 @@ import type { GeoCheckPhase } from "@/components/CampusCheckInCard";
 import { LeaderboardView } from "@/components/LeaderboardView";
 import { SettingsView } from "@/components/SettingsView";
 import { AccountGate } from "@/components/AccountGate";
+import { WelcomePage } from "@/components/WelcomePage";
 import { TimetableView } from "@/components/TimetableView";
 import { TodayView } from "@/components/TodayView";
 import {
@@ -55,6 +56,10 @@ function sanitizeCodeClient(raw: string): string {
 export function AttendanceApp() {
   const [account, setAccount] = useState<UserAccount | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const [accountGateMode, setAccountGateMode] = useState<
+    "sign-up" | "sign-in"
+  >("sign-up");
   const [hydrated, setHydrated] = useState(false);
   const [state, setState] = useState<StoredAppState>(() =>
     createDefaultAppState()
@@ -100,7 +105,12 @@ export function AttendanceApp() {
           cache: "no-store",
         });
         if (sessionResponse.status === 401) {
-          if (!cancelled) setAuthReady(true);
+          if (!cancelled) {
+            setShowWelcome(
+              window.localStorage.getItem("wabuddy-welcome-seen") !== "true"
+            );
+            setAuthReady(true);
+          }
           return;
         }
         if (!sessionResponse.ok) {
@@ -729,7 +739,23 @@ export function AttendanceApp() {
     );
   }
   if (!hydrated || !account) {
-    return <AccountGate onAuthenticated={handleAuthenticated} />;
+    if (showWelcome) {
+      return (
+        <WelcomePage
+          onContinue={(mode) => {
+            window.localStorage.setItem("wabuddy-welcome-seen", "true");
+            setAccountGateMode(mode);
+            setShowWelcome(false);
+          }}
+        />
+      );
+    }
+    return (
+      <AccountGate
+        onAuthenticated={handleAuthenticated}
+        initialMode={accountGateMode}
+      />
+    );
   }
 
   return (
