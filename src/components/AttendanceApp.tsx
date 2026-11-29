@@ -390,8 +390,6 @@ export function AttendanceApp() {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              memberId: currentSettings.memberId,
-              displayName: currentSettings.displayName || "You",
               groupCode: currentSettings.groupCode,
               attendedCount: currentOverall.attendedCount,
               caughtUpCount: currentOverall.caughtUpCount,
@@ -594,14 +592,12 @@ export function AttendanceApp() {
   );
 
   const handleUpdateSquad = useCallback(
-    (displayName: string, groupCode: string) => {
-      const cleanName = displayName.trim().slice(0, 32) || "You";
+    (groupCode: string) => {
       const cleanCode = sanitizeCodeClient(groupCode);
       setState((prev) => ({
         ...prev,
         settings: {
           ...prev.settings,
-          displayName: cleanName,
           groupCode: cleanCode,
         },
       }));
@@ -829,6 +825,7 @@ export function AttendanceApp() {
         ) : activeTab === "leaderboard" ? (
           <LeaderboardView
             settings={state.settings}
+            username={account.username}
             isSpecialAccount={
               account.email.trim().toLowerCase() === "necirvansky@gmail.com"
             }

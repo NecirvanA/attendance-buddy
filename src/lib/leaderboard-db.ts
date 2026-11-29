@@ -297,6 +297,28 @@ export async function removeLeaderboardMember(
   return removeByGroupDigest(groupDigest(safeCode), memberId);
 }
 
+export async function removeOtherSquadMembersWithDisplayName(
+  groupCode: string,
+  displayName: string,
+  keepMemberId: string
+): Promise<void> {
+  const safeCode = sanitizeGroupCode(groupCode);
+  const normalizedName = sanitizeDisplayName(displayName).toLowerCase();
+  const duplicateMemberIds = (await listSquadLeaderboard(safeCode))
+    .filter(
+      (entry) =>
+        entry.memberId !== keepMemberId &&
+        sanitizeDisplayName(entry.displayName).toLowerCase() === normalizedName
+    )
+    .map((entry) => entry.memberId);
+
+  await Promise.all(
+    duplicateMemberIds.map((memberId) =>
+      removeLeaderboardMember(safeCode, memberId)
+    )
+  );
+}
+
 export async function removeGlobalLeaderboardMember(
   memberId: string
 ): Promise<boolean> {

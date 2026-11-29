@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser, SESSION_COOKIE } from "@/lib/auth-session";
 import {
   listSquadLeaderboard,
+  removeOtherSquadMembersWithDisplayName,
   removeLeaderboardMember,
   sanitizeGroupCode,
   upsertLeaderboardMember,
@@ -28,37 +30,53 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
   try {
-    const body = (await request.json()) as Record<string, unknown>;
-    const memberId = typeof body.memberId === "string" ? body.memberId : "";
-    if (!memberId.trim()) {
+    const user = await getCurrentUser(token);
+    if (!user) {
+      return NextResponse.json({ error: "Not signed in." }, { status: 401 });
+    }
+    if (!user.username) {
       return NextResponse.json(
-        { error: "memberId is required" },
-        { status: 400 }
+        { error: "Choose a username to join the friend leaderboard." },
+        { status: 409 }
       );
     }
 
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+    }
+    const data = body as Record<string, unknown>;
+
     const groupCode = sanitizeGroupCode(
-      typeof body.groupCode === "string" ? body.groupCode : "WARWICK"
+      typeof data.groupCode === "string" ? data.groupCode : "WARWICK"
     );
-    const sort = parseSort(typeof body.sort === "string" ? body.sort : null);
+    const sort = parseSort(typeof data.sort === "string" ? data.sort : null);
 
     const saved = await upsertLeaderboardMember({
-      memberId,
-      displayName:
-        typeof body.displayName === "string"
-          ? body.displayName
-          : "Warwick Student",
+      memberId: user.memberId,
+      displayName: user.username,
       groupCode,
-      attendedCount: Number(body.attendedCount ?? 0),
-      caughtUpCount: Number(body.caughtUpCount ?? 0),
-      totalEligible: Number(body.totalEligible ?? 0),
-      attendancePct: Number(body.attendancePct ?? 0),
-      effectivePct: Number(body.effectivePct ?? 0),
-      currentStreak: Number(body.currentStreak ?? 0),
-      daysAttended: Number(body.daysAttended ?? 0),
+      attendedCount: Number(data.attendedCount ?? 0),
+      caughtUpCount: Number(data.caughtUpCount ?? 0),
+      totalEligible: Number(data.totalEligible ?? 0),
+      attendancePct: Number(data.attendancePct ?? 0),
+      effectivePct: Number(data.effectivePct ?? 0),
+      currentStreak: Number(data.currentStreak ?? 0),
+      daysAttended: Number(data.daysAttended ?? 0),
     });
 
+    await removeOtherSquadMembersWithDisplayName(
+      groupCode,
+      user.username,
+      user.memberId
+    );
     const entries = await listSquadLeaderboard(groupCode, sort);
     return NextResponse.json({ saved, groupCode, sort, entries });
   } catch (err) {

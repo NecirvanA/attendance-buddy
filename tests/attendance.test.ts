@@ -619,6 +619,7 @@ describe("SQLite Leaderboard Persistence", async () => {
     listSquadLeaderboard,
     removeGlobalLeaderboardMember,
     removeOtherGlobalMembersWithDisplayName,
+    removeOtherSquadMembersWithDisplayName,
     removeLeaderboardMember,
     upsertGlobalLeaderboardMember,
     upsertLeaderboardMember,
@@ -682,6 +683,49 @@ describe("SQLite Leaderboard Persistence", async () => {
     assert.equal(
       (await listSquadLeaderboard("CS2026", "most_attended")).length,
       1
+    );
+
+    await upsertLeaderboardMember({
+      memberId: "beta-necirvan",
+      displayName: "Necirvan",
+      groupCode: "BETA",
+      attendedCount: 12,
+      caughtUpCount: 0,
+      totalEligible: 12,
+      attendancePct: 100,
+      effectivePct: 100,
+      currentStreak: 4,
+    });
+    await upsertLeaderboardMember({
+      memberId: "beta-necirvan-legacy",
+      displayName: " necirvan ",
+      groupCode: "BETA",
+      attendedCount: 4,
+      caughtUpCount: 0,
+      totalEligible: 5,
+      attendancePct: 80,
+      effectivePct: 80,
+      currentStreak: 1,
+    });
+    await upsertLeaderboardMember({
+      memberId: "beta-friend",
+      displayName: "Maya",
+      groupCode: "BETA",
+      attendedCount: 8,
+      caughtUpCount: 0,
+      totalEligible: 10,
+      attendancePct: 80,
+      effectivePct: 80,
+      currentStreak: 2,
+    });
+    await removeOtherSquadMembersWithDisplayName(
+      "BETA",
+      "Necirvan",
+      "beta-necirvan"
+    );
+    assert.deepEqual(
+      (await listSquadLeaderboard("BETA")).map((entry) => entry.memberId).sort(),
+      ["beta-friend", "beta-necirvan"]
     );
 
     await upsertGlobalLeaderboardMember({

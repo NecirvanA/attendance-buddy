@@ -5,9 +5,9 @@ import {
   Award,
   CalendarDays,
   Check,
-  Copy,
   Flame,
   Globe2,
+  Hash,
   PlayCircle,
   RefreshCw,
   Share2,
@@ -34,6 +34,7 @@ import type {
 
 interface LeaderboardViewProps {
   settings: UserSettings;
+  username: string;
   isSpecialAccount: boolean;
   overall: OverallStats;
   modules: ModuleStats[];
@@ -47,12 +48,13 @@ interface LeaderboardViewProps {
   syncError: string | null;
   onChangeSort: (sort: LeaderboardSort) => void;
   onRefreshLeaderboard: () => void;
-  onUpdateSquad: (displayName: string, groupCode: string) => void;
+  onUpdateSquad: (groupCode: string) => void;
   onSetStatus: (sessionId: string, status: AttendanceStatus) => void;
 }
 
 export function LeaderboardView({
   settings,
+  username,
   isSpecialAccount,
   overall,
   modules,
@@ -73,7 +75,6 @@ export function LeaderboardView({
     "leaderboard" | "global" | "modules"
   >("leaderboard");
   const [editingSquad, setEditingSquad] = useState(false);
-  const [draftName, setDraftName] = useState(settings.displayName);
   const [draftGroup, setDraftGroup] = useState(settings.groupCode);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
@@ -91,7 +92,7 @@ export function LeaderboardView({
     // Ensure "You" are always visible cleanly with up-to-the-second local stats
     byId.set(settings.memberId, {
       memberId: settings.memberId,
-      displayName: settings.displayName || "You",
+      displayName: username,
       groupCode: settings.groupCode,
       attendedCount: overall.attendedCount,
       caughtUpCount: overall.caughtUpCount,
@@ -239,7 +240,7 @@ export function LeaderboardView({
                 <p className="mt-1 text-xs text-zinc-400">
                   Competing as{" "}
                   <span className="font-semibold text-zinc-200">
-                    {settings.displayName}
+                    {username}
                   </span>{" "}
                   · {overall.attendedCount}/{overall.totalEligible} lectures (
                   {overall.attendancePct ?? 0}%)
@@ -281,14 +282,13 @@ export function LeaderboardView({
               <button
                 type="button"
                 onClick={() => {
-                  setDraftName(settings.displayName);
                   setDraftGroup(settings.groupCode);
                   setEditingSquad((v) => !v);
                 }}
                 className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-zinc-200 transition active:scale-[0.98] hover:bg-white/10"
               >
-                <Copy className="h-3.5 w-3.5" />
-                {editingSquad ? "Close" : "Name / Squad"}
+                <Hash className="h-3.5 w-3.5" />
+                {editingSquad ? "Close" : "Squad Code"}
               </button>
             </div>
 
@@ -296,34 +296,21 @@ export function LeaderboardView({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  onUpdateSquad(draftName, draftGroup);
+                  onUpdateSquad(draftGroup);
                   setEditingSquad(false);
                 }}
                 className="mt-3 space-y-2 rounded-2xl border border-white/10 bg-black/25 p-3"
               >
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400">
-                    Your Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={draftName}
-                    onChange={(e) => setDraftName(e.target.value)}
-                    maxLength={32}
-                    placeholder="e.g. Alex"
-                    className="mt-1 w-full rounded-xl border border-white/15 bg-[#0e0d15] px-3 py-2 text-sm text-white outline-none focus:border-violet-400"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-medium text-zinc-400">
-                    Squad / Friend Group Code
+                    Friend Group Code
                   </label>
                   <input
                     type="text"
                     value={draftGroup}
                     onChange={(e) => setDraftGroup(e.target.value.toUpperCase())}
                     maxLength={24}
-                    placeholder="e.g. CS-SQUAD or WARWICK"
+                    placeholder="e.g. BETA"
                     className="mt-1 w-full rounded-xl border border-white/15 bg-[#0e0d15] px-3 py-2 font-mono text-sm uppercase text-white outline-none focus:border-violet-400"
                   />
                 </div>
