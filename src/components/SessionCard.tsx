@@ -2,7 +2,6 @@
 
 import {
   Ban,
-  CheckCircle2,
   Clock,
   MapPin,
   PlayCircle,
@@ -149,20 +148,7 @@ export function SessionCard({
       </div>
 
       {/* Quick status controls */}
-      <div className="mt-3 grid grid-cols-4 gap-1.5">
-        <button
-          type="button"
-          onClick={() => handleTapStatus("attended")}
-          className={`flex min-h-[38px] items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition active:scale-[0.97] ${
-            effectiveStatus === "attended"
-              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-              : "border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10"
-          }`}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          <span>Attended</span>
-        </button>
-
+      <div className="mt-3 grid grid-cols-3 gap-1.5">
         <button
           type="button"
           onClick={() => handleTapStatus("caught_up")}

@@ -369,6 +369,8 @@ export function AttendanceApp() {
 
   const handleSetStatus = useCallback(
     (sessionId: string, status: AttendanceStatus) => {
+      // "Attended" can only be set by a verified campus check-in, never manually.
+      if (status === "attended") return;
       const timestamp = Date.now();
       setState((prev) => {
         const nextRecords = { ...prev.records };
@@ -379,10 +381,6 @@ export function AttendanceApp() {
             sessionId,
             status,
             updatedAtMs: timestamp,
-            verifiedCampus:
-              status === "attended"
-                ? prev.records[sessionId]?.verifiedCampus
-                : undefined,
           };
         }
         return {
