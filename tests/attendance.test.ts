@@ -16,6 +16,7 @@ import {
 } from "@/lib/ics-parser";
 import {
   computeOverallAndModuleStats,
+  getLeaderboardRanks,
   sortLeaderboardEntries,
 } from "@/lib/stats";
 import { createDefaultAppState, migrateRecordsToV2 } from "@/lib/storage";
@@ -478,6 +479,56 @@ describe("Stats & Leaderboard Ranking", () => {
     assert.deepEqual(
       byHighestPct.map((e) => e.memberId),
       ["b", "a", "c"]
+    );
+  });
+
+  it("uses shared competition ranks after both leaderboard tie-breakers", () => {
+    const makeEntry = (
+      memberId: string,
+      displayName: string,
+      attendedCount: number,
+      totalEligible: number,
+      attendancePct: number,
+      currentStreak: number
+    ): LeaderboardEntry => ({
+      memberId,
+      displayName,
+      groupCode: "WARWICK",
+      attendedCount,
+      caughtUpCount: 0,
+      totalEligible,
+      attendancePct,
+      effectivePct: attendancePct,
+      currentStreak,
+      updatedAtMs: 1,
+    });
+    const tieEntries: LeaderboardEntry[] = [
+      makeEntry("most-tied-a", "Alex", 20, 24, 90, 2),
+      makeEntry("most-tied-b", "Bella", 20, 22, 90, 8),
+      makeEntry("most-third", "Casey", 20, 25, 85, 0),
+      makeEntry("pct-first", "Drew", 19, 19, 100, 0),
+    ];
+
+    const byMostAttended = sortLeaderboardEntries(tieEntries, "most_attended");
+    const mostRanks = getLeaderboardRanks(byMostAttended, "most_attended");
+    assert.deepEqual(
+      byMostAttended.map((entry) => entry.memberId),
+      ["most-tied-b", "most-tied-a", "most-third", "pct-first"]
+    );
+    assert.deepEqual(
+      byMostAttended.map((entry) => mostRanks.get(entry.memberId)),
+      [1, 1, 3, 4]
+    );
+
+    const byHighestPct = sortLeaderboardEntries(tieEntries, "highest_pct");
+    const pctRanks = getLeaderboardRanks(byHighestPct, "highest_pct");
+    assert.deepEqual(
+      byHighestPct.map((entry) => entry.memberId),
+      ["pct-first", "most-tied-b", "most-tied-a", "most-third"]
+    );
+    assert.deepEqual(
+      byHighestPct.map((entry) => pctRanks.get(entry.memberId)),
+      [1, 2, 2, 4]
     );
   });
 

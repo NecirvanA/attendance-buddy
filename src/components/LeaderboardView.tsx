@@ -15,7 +15,11 @@ import {
   Trophy,
   Users,
 } from "lucide-react";
-import { getEffectiveSessionStatus, sortLeaderboardEntries } from "@/lib/stats";
+import {
+  getEffectiveSessionStatus,
+  getLeaderboardRanks,
+  sortLeaderboardEntries,
+} from "@/lib/stats";
 import { formatLondonDate, formatLondonTime } from "@/lib/warwick-calendar";
 import type {
   AttendanceRecord,
@@ -100,12 +104,12 @@ export function LeaderboardView({
 
     return sortLeaderboardEntries(Array.from(byId.values()), sortBy);
   })();
+  const mergedRanks = getLeaderboardRanks(mergedEntries, sortBy);
+  const globalEntriesSorted = sortLeaderboardEntries(globalEntries, sortBy);
+  const globalRanks = getLeaderboardRanks(globalEntriesSorted, sortBy);
 
-  const myRank =
-    mergedEntries.findIndex((e) => e.memberId === settings.memberId) + 1;
-  const sortedGlobalEntries = sortLeaderboardEntries(globalEntries, sortBy);
-  const globalRank =
-    sortedGlobalEntries.findIndex((e) => e.memberId === settings.memberId) + 1;
+  const myRank = mergedRanks.get(settings.memberId) ?? 0;
+  const globalRank = globalRanks.get(settings.memberId) ?? 0;
 
   const handleCopyInvite = async () => {
     if (typeof window === "undefined") return;
@@ -367,8 +371,8 @@ export function LeaderboardView({
 
           {/* Ranked List */}
           <div className="space-y-2">
-            {mergedEntries.map((entry, idx) => {
-              const rank = idx + 1;
+            {mergedEntries.map((entry) => {
+              const rank = mergedRanks.get(entry.memberId) ?? 0;
               const isMe = entry.memberId === settings.memberId;
               const medalStyle =
                 rank === 1
@@ -472,8 +476,8 @@ export function LeaderboardView({
                   Usernames and attendance stats are visible to everyone here.
                 </p>
                 <p className="mt-2 text-xs text-zinc-400">
-                  {sortedGlobalEntries.length} participant
-                  {sortedGlobalEntries.length === 1 ? "" : "s"}
+                  {globalEntriesSorted.length} participant
+                  {globalEntriesSorted.length === 1 ? "" : "s"}
                   {globalRank > 0 && ` · Your rank: #${globalRank}`}
                 </p>
               </div>
@@ -517,14 +521,14 @@ export function LeaderboardView({
               Highest %
             </button>
           </div>
-          {sortedGlobalEntries.length === 0 ? (
+          {globalEntriesSorted.length === 0 ? (
             <p className="rounded-2xl border border-white/10 bg-[#13121b] p-4 text-center text-xs text-zinc-400">
               Global rankings will appear once users have attendance data.
             </p>
           ) : (
             <div className="space-y-2">
-              {sortedGlobalEntries.map((entry, index) => {
-                const rank = index + 1;
+              {globalEntriesSorted.map((entry) => {
+                const rank = globalRanks.get(entry.memberId) ?? 0;
                 const isMe = entry.memberId === settings.memberId;
                 return (
                   <div

@@ -247,34 +247,53 @@ export function sortLeaderboardEntries(
   sortBy: LeaderboardSort
 ): LeaderboardEntry[] {
   return [...entries].sort((a, b) => {
-    if (sortBy === "most_attended") {
-      if (b.attendedCount !== a.attendedCount) {
-        return b.attendedCount - a.attendedCount;
-      }
-      if (b.attendancePct !== a.attendancePct) {
-        return b.attendancePct - a.attendancePct;
-      }
-      if (b.currentStreak !== a.currentStreak) {
-        return b.currentStreak - a.currentStreak;
-      }
-      return a.displayName.localeCompare(b.displayName);
-    }
-
-    // highest_pct: members with >= 1 eligible lecture rank ahead of 0/0 members
-    const aHasData = a.totalEligible > 0 ? 1 : 0;
-    const bHasData = b.totalEligible > 0 ? 1 : 0;
-    if (bHasData !== aHasData) {
-      return bHasData - aHasData;
-    }
-    if (b.attendancePct !== a.attendancePct) {
-      return b.attendancePct - a.attendancePct;
-    }
-    if (b.attendedCount !== a.attendedCount) {
-      return b.attendedCount - a.attendedCount;
-    }
+    const scoreDifference = compareLeaderboardScore(a, b, sortBy);
+    if (scoreDifference !== 0) return scoreDifference;
     if (b.currentStreak !== a.currentStreak) {
       return b.currentStreak - a.currentStreak;
     }
     return a.displayName.localeCompare(b.displayName);
   });
+}
+
+export function getLeaderboardRanks(
+  sortedEntries: LeaderboardEntry[],
+  sortBy: LeaderboardSort
+): Map<string, number> {
+  const ranks = new Map<string, number>();
+  let currentRank = 0;
+
+  sortedEntries.forEach((entry, index) => {
+    if (
+      index === 0 ||
+      compareLeaderboardScore(sortedEntries[index - 1], entry, sortBy) !== 0
+    ) {
+      currentRank = index + 1;
+    }
+    ranks.set(entry.memberId, currentRank);
+  });
+
+  return ranks;
+}
+
+function compareLeaderboardScore(
+  a: LeaderboardEntry,
+  b: LeaderboardEntry,
+  sortBy: LeaderboardSort
+): number {
+  if (sortBy === "most_attended") {
+    return (
+      b.attendedCount - a.attendedCount ||
+      b.attendancePct - a.attendancePct
+    );
+  }
+
+  // Members with eligible lectures rank ahead of 0/0 members.
+  const aHasData = a.totalEligible > 0 ? 1 : 0;
+  const bHasData = b.totalEligible > 0 ? 1 : 0;
+  return (
+    bHasData - aHasData ||
+    b.attendancePct - a.attendancePct ||
+    b.attendedCount - a.attendedCount
+  );
 }
