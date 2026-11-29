@@ -7,7 +7,7 @@ import type {
 } from "@/types/attendance";
 
 export interface StoredAppState {
-  version: 1;
+  version: 2;
   sessions: LectureSession[];
   records: Record<string, AttendanceRecord>;
   pings: CampusPing[];
@@ -19,6 +19,19 @@ export interface StoredAppState {
 }
 
 const STORAGE_KEY = "warwick_attendance_buddy_v1";
+const CURRENT_VERSION = 2;
+
+// v1 allowed marking "attended" manually; v2 only accepts campus-verified
+// check-ins, so unverified "attended" marks from v1 are dropped.
+export function migrateRecordsToV2(
+  records: Record<string, AttendanceRecord>
+): Record<string, AttendanceRecord> {
+  return Object.fromEntries(
+    Object.entries(records).filter(
+      ([, record]) => record.status !== "attended" || record.verifiedCampus
+    )
+  );
+}
 
 export function generateMemberId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -41,7 +54,7 @@ export function createDefaultSettings(memberId: string = ""): UserSettings {
 
 export function createDefaultAppState(memberId: string = ""): StoredAppState {
   return {
-    version: 1,
+    version: CURRENT_VERSION,
     sessions: [],
     records: {},
     pings: [],
@@ -61,15 +74,17 @@ export function loadAppState(): StoredAppState {
       saveAppState(initial);
       return initial;
     }
-    const parsed = JSON.parse(raw) as Partial<StoredAppState>;
+    const parsed = JSON.parse(raw) as Partial<Omit<StoredAppState, "version">> & {
+      version?: number;
+    };
     const defaults = createDefaultSettings(generateMemberId());
-    return {
-      version: 1,
+    const rawRecords =
+      parsed.records && typeof parsed.records === "object" ? parsed.records : {};
+    const needsMigration = (parsed.version ?? 1) < CURRENT_VERSION;
+    const state: StoredAppState = {
+      version: CURRENT_VERSION,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-      records:
-        parsed.records && typeof parsed.records === "object"
-          ? parsed.records
-          : {},
+      records: needsMigration ? migrateRecordsToV2(rawRecords) : rawRecords,
       pings: Array.isArray(parsed.pings) ? parsed.pings.slice(-150) : [],
       settings: {
         ...defaults,
@@ -84,6 +99,8 @@ export function loadAppState(): StoredAppState {
       lastIcsFileName: parsed.lastIcsFileName,
       lastIcsUploadedAtMs: parsed.lastIcsUploadedAtMs,
     };
+    if (needsMigration) saveAppState(state);
+    return state;
   } catch {
     return createDefaultAppState();
   }

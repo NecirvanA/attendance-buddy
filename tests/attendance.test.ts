@@ -18,6 +18,26 @@ import {
   computeOverallAndModuleStats,
   sortLeaderboardEntries,
 } from "@/lib/stats";
+import { migrateRecordsToV2 } from "@/lib/storage";
+
+describe("v1 -> v2 storage migration", () => {
+  it("drops unverified manual attended marks and keeps everything else", () => {
+    const records = {
+      manual: { sessionId: "manual", status: "attended", updatedAtMs: 1 },
+      verified: {
+        sessionId: "verified",
+        status: "attended",
+        updatedAtMs: 2,
+        verifiedCampus: {},
+      },
+      echo: { sessionId: "echo", status: "echo360", updatedAtMs: 3 },
+      missed: { sessionId: "missed", status: "missed", updatedAtMs: 4 },
+    } as unknown as Record<string, AttendanceRecord>;
+
+    const migrated = migrateRecordsToV2(records);
+    assert.deepEqual(Object.keys(migrated).sort(), ["echo", "missed", "verified"]);
+  });
+});
 import { getWarwickTermInfo } from "@/lib/warwick-calendar";
 import type {
   AttendanceRecord,
