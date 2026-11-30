@@ -408,6 +408,7 @@ export function AttendanceApp() {
               effectivePct: currentOverall.effectivePct ?? 0,
               currentStreak: currentOverall.currentStreak,
               daysAttended: currentDaysAttended,
+              cancelledCount: currentOverall.cancelledCount,
               sort: currentSort,
             }),
           });
@@ -440,6 +441,7 @@ export function AttendanceApp() {
                 effectivePct: currentOverall.effectivePct ?? 0,
                 currentStreak: currentOverall.currentStreak,
                 daysAttended: currentDaysAttended,
+                cancelledCount: currentOverall.cancelledCount,
                 sort: currentSort,
               }),
             })

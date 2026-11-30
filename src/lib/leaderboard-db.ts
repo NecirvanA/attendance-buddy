@@ -129,6 +129,7 @@ export interface UpsertLeaderboardPayload {
   effectivePct: number;
   currentStreak: number;
   daysAttended?: number;
+  cancelledCount?: number;
 }
 
 function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
@@ -155,6 +156,7 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
       : 0;
   const currentStreak = Math.max(0, Math.floor(payload.currentStreak));
   const daysAttended = Math.max(0, Math.floor(payload.daysAttended ?? 0));
+  const cancelledCount = Math.max(0, Math.floor(payload.cancelledCount ?? 0));
 
   return {
     memberId: safeMemberId,
@@ -167,6 +169,7 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
     effectivePct,
     currentStreak,
     daysAttended,
+    cancelledCount,
     updatedAtMs: Date.now(),
   };
 }

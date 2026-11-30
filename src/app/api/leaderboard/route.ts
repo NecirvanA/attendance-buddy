@@ -83,6 +83,7 @@ export async function POST(request: NextRequest) {
       effectivePct: Number(data.effectivePct ?? 0),
       currentStreak: Number(data.currentStreak ?? 0),
       daysAttended: Number(data.daysAttended ?? 0),
+      cancelledCount: Number(data.cancelledCount ?? 0),
     });
 
     await removeOtherSquadMembersWithDisplayName(

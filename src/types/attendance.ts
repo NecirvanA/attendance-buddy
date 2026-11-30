@@ -80,6 +80,7 @@ export interface LeaderboardEntry {
   effectivePct: number;
   currentStreak: number;
   daysAttended?: number;
+  cancelledCount?: number;
   updatedAtMs: number;
 }
 

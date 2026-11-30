@@ -738,6 +738,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       effectivePct: 90,
       currentStreak: 3,
       daysAttended: 8,
+      cancelledCount: 2,
     });
     await upsertGlobalLeaderboardMember({
       memberId: "necirvan-account",
@@ -776,6 +777,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       ["global-member", "necirvan-account", "necirvan-legacy"].sort()
     );
     assert.equal(global.find((entry) => entry.memberId === "global-member")?.daysAttended, 8);
+    assert.equal(global.find((entry) => entry.memberId === "global-member")?.cancelledCount, 2);
     await removeOtherGlobalMembersWithDisplayName("Necirvan", "necirvan-account");
     const globalAfterCleanup = await listGlobalLeaderboard();
     assert.deepEqual(

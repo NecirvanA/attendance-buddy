@@ -100,6 +100,7 @@ export function LeaderboardView({
       attendancePct: overall.attendancePct ?? 0,
       effectivePct: overall.effectivePct ?? 0,
       currentStreak: overall.currentStreak,
+      cancelledCount: overall.cancelledCount,
       updatedAtMs: nowMs,
     });
 
@@ -415,6 +416,7 @@ export function LeaderboardView({
                         <span>
                           {entry.attendedCount}/{entry.totalEligible} attended
                         </span>
+                        <span>{entry.cancelledCount ?? 0} cancelled</span>
                         {achievements(entry)}
                       </div>
                     </div>
@@ -562,6 +564,7 @@ export function LeaderboardView({
                         <span>
                           {entry.attendedCount}/{entry.totalEligible} attended
                         </span>
+                        <span>{entry.cancelledCount ?? 0} cancelled</span>
                         {achievements(entry)}
                       </div>
                     </div>

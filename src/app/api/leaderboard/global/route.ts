@@ -68,6 +68,7 @@ export async function POST(request: NextRequest) {
       effectivePct: readCount(data, "effectivePct"),
       currentStreak: readCount(data, "currentStreak"),
       daysAttended: readCount(data, "daysAttended"),
+      cancelledCount: readCount(data, "cancelledCount"),
     });
     await removeOtherGlobalMembersWithDisplayName(user.username, user.memberId);
     const entries = await listGlobalLeaderboard(sort);
