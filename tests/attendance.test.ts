@@ -641,6 +641,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       groupCode: "CS2026",
       attendedCount: 15,
       caughtUpCount: 1,
+      missedCount: 2,
       totalEligible: 16,
       attendancePct: 93.8,
       effectivePct: 100,
@@ -652,6 +653,7 @@ describe("SQLite Leaderboard Persistence", async () => {
       groupCode: "CS2026",
       attendedCount: 20,
       caughtUpCount: 0,
+      missedCount: 5,
       totalEligible: 25,
       attendancePct: 80,
       effectivePct: 80,
@@ -662,6 +664,10 @@ describe("SQLite Leaderboard Persistence", async () => {
     assert.deepEqual(
       most.map((e) => e.displayName),
       ["Jordan", "Sam"]
+    );
+    assert.deepEqual(
+      most.map((e) => e.missedCount),
+      [5, 2]
     );
 
     const pct = await listSquadLeaderboard("CS2026", "highest_pct");
@@ -789,6 +795,61 @@ describe("SQLite Leaderboard Persistence", async () => {
       ["squad-only"]
     );
     assert.equal(await removeGlobalLeaderboardMember("global-member"), true);
+  });
+
+  it("estimates missed counts for legacy entries and older clients", async () => {
+    const { encryptJson, keyedDigest } = await import("@/lib/account-crypto");
+    const groupHash = keyedDigest("leaderboard-group-v2", "LEGACY");
+    const memberHash = keyedDigest(
+      `leaderboard-member-v2:${groupHash}`,
+      "legacy-member"
+    );
+    const legacyEntry = {
+      memberId: "legacy-member",
+      displayName: "Legacy",
+      groupCode: "LEGACY",
+      attendedCount: 8,
+      caughtUpCount: 1,
+      totalEligible: 12,
+      attendancePct: 66.7,
+      effectivePct: 75,
+      currentStreak: 0,
+      updatedAtMs: 1,
+    };
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(dbPath);
+    db.prepare(
+      `INSERT INTO leaderboard_members_v2 (
+         group_digest, member_digest, encrypted_entry
+       ) VALUES (?, ?, ?)`
+    ).run(
+      groupHash,
+      memberHash,
+      encryptJson(
+        legacyEntry,
+        `leaderboard:${groupHash}:${memberHash}`
+      )
+    );
+    db.close();
+
+    const [legacy] = await listSquadLeaderboard("LEGACY");
+    assert.equal(legacy.missedCount, 3);
+
+    await upsertLeaderboardMember({
+      memberId: "old-client",
+      displayName: "Old Client",
+      groupCode: "LEGACY",
+      attendedCount: 5,
+      caughtUpCount: 1,
+      totalEligible: 10,
+      attendancePct: 50,
+      effectivePct: 60,
+      currentStreak: 0,
+    });
+    const oldClient = (await listSquadLeaderboard("LEGACY")).find(
+      (entry) => entry.memberId === "old-client"
+    );
+    assert.equal(oldClient?.missedCount, 4);
   });
 
   it("uses Upstash Redis REST API when UPSTASH env vars are set", async () => {

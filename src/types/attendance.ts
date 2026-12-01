@@ -75,6 +75,7 @@ export interface LeaderboardEntry {
   groupCode: string;
   attendedCount: number;
   caughtUpCount: number;
+  missedCount?: number;
   totalEligible: number;
   attendancePct: number;
   effectivePct: number;

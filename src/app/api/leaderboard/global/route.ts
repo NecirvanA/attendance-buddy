@@ -63,6 +63,8 @@ export async function POST(request: NextRequest) {
       displayName: user.username,
       attendedCount: readCount(data, "attendedCount"),
       caughtUpCount: readCount(data, "caughtUpCount"),
+      missedCount:
+        data.missedCount == null ? undefined : readCount(data, "missedCount"),
       totalEligible: readCount(data, "totalEligible"),
       attendancePct: readCount(data, "attendancePct"),
       effectivePct: readCount(data, "effectivePct"),

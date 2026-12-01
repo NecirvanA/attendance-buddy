@@ -403,6 +403,7 @@ export function AttendanceApp() {
               groupCode: currentSettings.groupCode,
               attendedCount: currentOverall.attendedCount,
               caughtUpCount: currentOverall.caughtUpCount,
+              missedCount: currentOverall.missedCount,
               totalEligible: currentOverall.totalEligible,
               attendancePct: currentOverall.attendancePct ?? 0,
               effectivePct: currentOverall.effectivePct ?? 0,
@@ -436,6 +437,7 @@ export function AttendanceApp() {
               body: JSON.stringify({
                 attendedCount: currentOverall.attendedCount,
                 caughtUpCount: currentOverall.caughtUpCount,
+                missedCount: currentOverall.missedCount,
                 totalEligible: currentOverall.totalEligible,
                 attendancePct: currentOverall.attendancePct ?? 0,
                 effectivePct: currentOverall.effectivePct ?? 0,

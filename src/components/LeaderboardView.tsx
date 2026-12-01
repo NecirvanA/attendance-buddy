@@ -96,6 +96,7 @@ export function LeaderboardView({
       groupCode: settings.groupCode,
       attendedCount: overall.attendedCount,
       caughtUpCount: overall.caughtUpCount,
+      missedCount: overall.missedCount,
       totalEligible: overall.totalEligible,
       attendancePct: overall.attendancePct ?? 0,
       effectivePct: overall.effectivePct ?? 0,
@@ -416,6 +417,7 @@ export function LeaderboardView({
                         <span>
                           {entry.attendedCount}/{entry.totalEligible} attended
                         </span>
+                        <span>{entry.missedCount ?? 0} missed</span>
                         <span>{entry.cancelledCount ?? 0} cancelled</span>
                         {achievements(entry)}
                       </div>
@@ -564,6 +566,7 @@ export function LeaderboardView({
                         <span>
                           {entry.attendedCount}/{entry.totalEligible} attended
                         </span>
+                        <span>{entry.missedCount ?? 0} missed</span>
                         <span>{entry.cancelledCount ?? 0} cancelled</span>
                         {achievements(entry)}
                       </div>

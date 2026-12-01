@@ -78,6 +78,8 @@ export async function POST(request: NextRequest) {
       groupCode,
       attendedCount: Number(data.attendedCount ?? 0),
       caughtUpCount: Number(data.caughtUpCount ?? 0),
+      missedCount:
+        data.missedCount == null ? undefined : Number(data.missedCount),
       totalEligible: Number(data.totalEligible ?? 0),
       attendancePct: Number(data.attendancePct ?? 0),
       effectivePct: Number(data.effectivePct ?? 0),

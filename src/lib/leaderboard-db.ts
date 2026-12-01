@@ -124,6 +124,7 @@ export interface UpsertLeaderboardPayload {
   groupCode: string;
   attendedCount: number;
   caughtUpCount: number;
+  missedCount?: number;
   totalEligible: number;
   attendancePct: number;
   effectivePct: number;
@@ -146,6 +147,10 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
     Math.max(totalEligible, Math.floor(payload.attendedCount))
   );
   const caughtUpCount = Math.max(0, Math.floor(payload.caughtUpCount));
+  const missedCount =
+    payload.missedCount == null
+      ? estimateMissedCount(totalEligible, attendedCount, caughtUpCount)
+      : Math.max(0, Math.floor(payload.missedCount));
   const attendancePct =
     totalEligible > 0
       ? Math.min(100, Math.max(0, Math.round(payload.attendancePct * 10) / 10))
@@ -164,6 +169,7 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
     groupCode: safeCode,
     attendedCount,
     caughtUpCount,
+    missedCount,
     totalEligible,
     attendancePct,
     effectivePct,
@@ -171,6 +177,26 @@ function normalizeEntry(payload: UpsertLeaderboardPayload): LeaderboardEntry {
     daysAttended,
     cancelledCount,
     updatedAtMs: Date.now(),
+  };
+}
+
+function estimateMissedCount(
+  totalEligible: number,
+  attendedCount: number,
+  caughtUpCount: number
+): number {
+  return Math.max(0, totalEligible - attendedCount - caughtUpCount);
+}
+
+function withEstimatedMissedCount(entry: LeaderboardEntry): LeaderboardEntry {
+  if (entry.missedCount != null) return entry;
+  return {
+    ...entry,
+    missedCount: estimateMissedCount(
+      entry.totalEligible,
+      entry.attendedCount,
+      entry.caughtUpCount
+    ),
   };
 }
 
@@ -203,18 +229,22 @@ async function listByGroupDigest(
     if (Array.isArray(raw)) {
       for (let i = 1; i < raw.length; i += 2) {
         entries.push(
-          decryptJson<LeaderboardEntry>(
-            raw[i],
-            entryAad(groupHash, raw[i - 1])
+          withEstimatedMissedCount(
+            decryptJson<LeaderboardEntry>(
+              raw[i],
+              entryAad(groupHash, raw[i - 1])
+            )
           )
         );
       }
     } else if (raw && typeof raw === "object") {
       for (const [memberHash, value] of Object.entries(raw)) {
         entries.push(
-          decryptJson<LeaderboardEntry>(
-            value,
-            entryAad(groupHash, memberHash)
+          withEstimatedMissedCount(
+            decryptJson<LeaderboardEntry>(
+              value,
+              entryAad(groupHash, memberHash)
+            )
           )
         );
       }
@@ -236,9 +266,11 @@ async function listByGroupDigest(
 
   return sortLeaderboardEntries(
     rows.map((row) =>
-      decryptJson<LeaderboardEntry>(
-        row.encrypted_entry,
-        entryAad(groupHash, row.member_digest)
+      withEstimatedMissedCount(
+        decryptJson<LeaderboardEntry>(
+          row.encrypted_entry,
+          entryAad(groupHash, row.member_digest)
+        )
       )
     ),
     sortBy
